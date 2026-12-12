@@ -25,9 +25,10 @@ func menuSeedHardcodedDefaults() []models.Menu {
 				{MenuName: "Chemist Master", URL: "/chemist-master", Icon: "Pill", SortOrder: 3, MenuType: "main", IsActive: true},
 				{MenuName: "Stockist Master", URL: "/stockist-master", Icon: "Truck", SortOrder: 4, MenuType: "main", IsActive: true},
 				{MenuName: "Designation Master", URL: "/Designation-master", Icon: "Award", SortOrder: 5, MenuType: "main", IsActive: true},
-				{MenuName: "Head Quarter Master", URL: "/head-quarter-master", Icon: "MapPin", SortOrder: 6, MenuType: "main", IsActive: true},
-				{MenuName: "Promotion Item Master", URL: "/promotion-item-master", Icon: "Gift", SortOrder: 7, MenuType: "main", IsActive: true},
-				{MenuName: "Promotion Stock", URL: "/promotion-stock", Icon: "Warehouse", SortOrder: 8, MenuType: "main", IsActive: true},
+				{MenuName: "Area Master", URL: "/area-master", Icon: "MapPin", SortOrder: 6, MenuType: "main", IsActive: true},
+				{MenuName: "Head Quarter Master", URL: "/head-quarter-master", Icon: "MapPin", SortOrder: 7, MenuType: "main", IsActive: true},
+				{MenuName: "Promotion Item Master", URL: "/promotion-item-master", Icon: "Gift", SortOrder: 8, MenuType: "main", IsActive: true},
+				{MenuName: "Promotion Stock", URL: "/promotion-stock", Icon: "Warehouse", SortOrder: 9, MenuType: "main", IsActive: true},
 			},
 		},
 		{

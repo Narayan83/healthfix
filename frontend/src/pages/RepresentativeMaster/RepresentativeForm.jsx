@@ -3,6 +3,7 @@ import FormCard, { RadioGroup } from "../../components/layout/FormCard";
 import {
   createRepresentative,
   getRepresentative,
+  listHeadQuarterOptions,
   updateRepresentative,
 } from "./RepresentativeMasterService";
 import { defaultRepresentativeForm } from "./representativeFormDefaults";
@@ -11,15 +12,50 @@ export default function RepresentativeForm({ selectedId, onSuccess, onCancel }) 
   const [form, setForm] = useState(defaultRepresentativeForm);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [headQuarters, setHeadQuarters] = useState([]);
 
   useEffect(() => {
+    let active = true;
+    setError("");
+    listHeadQuarterOptions()
+      .then((res) => {
+        if (active) setHeadQuarters(res.data.data || []);
+      })
+      .catch((err) => {
+        if (active) setError(err.response?.data?.error || "Failed to load head quarters");
+      });
     if (selectedId) {
-      getRepresentative(selectedId).then((res) => setForm({ ...defaultRepresentativeForm, ...res.data }));
+      getRepresentative(selectedId)
+        .then((res) => {
+          if (active) {
+            setForm({
+              ...defaultRepresentativeForm,
+              ...res.data,
+              head_quarter_ids:
+                res.data.head_quarter_ids ||
+                res.data.head_quarters?.map((headQuarter) => headQuarter.id) ||
+                [],
+            });
+          }
+        })
+        .catch((err) => {
+          if (active) setError(err.response?.data?.error || "Failed to load representative");
+        });
     } else {
       setForm(defaultRepresentativeForm);
     }
-    setError("");
+    return () => {
+      active = false;
+    };
   }, [selectedId]);
+
+  const toggleHeadQuarter = (id) => {
+    const ids = form.head_quarter_ids || [];
+    setForm({
+      ...form,
+      head_quarter_ids: ids.includes(id) ? ids.filter((hqId) => hqId !== id) : [...ids, id],
+    });
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -111,6 +147,48 @@ export default function RepresentativeForm({ selectedId, onSuccess, onCancel }) 
               ]}
             />
           </div>
+        </div>
+        <div className="mt-3">
+          <div className="d-flex align-items-center justify-content-between gap-2 mb-2">
+            <label className="form-label mb-0">Assigned Head Quarters</label>
+            <div className="d-flex gap-2">
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-primary"
+                onClick={() =>
+                  setForm({ ...form, head_quarter_ids: headQuarters.map((hq) => hq.id) })
+                }
+                disabled={!headQuarters.length}
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary"
+                onClick={() => setForm({ ...form, head_quarter_ids: [] })}
+                disabled={!form.head_quarter_ids?.length}
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+          {headQuarters.length ? (
+            <div className="border rounded p-2 d-flex flex-wrap gap-3">
+              {headQuarters.map((hq) => (
+                <label key={hq.id} className="form-check d-flex align-items-center gap-2 mb-0">
+                  <input
+                    className="form-check-input mt-0"
+                    type="checkbox"
+                    checked={(form.head_quarter_ids || []).includes(hq.id)}
+                    onChange={() => toggleHeadQuarter(hq.id)}
+                  />
+                  <span>{hq.name}</span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <div className="text-muted small">Create head quarters first to assign them.</div>
+          )}
         </div>
       </FormCard>
     </div>

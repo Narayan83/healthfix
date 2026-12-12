@@ -8,6 +8,9 @@ export const listRepresentatives = (page, limit, filter) =>
 
 export const getRepresentativeOptions = () => axios.get(`${base}/options`);
 
+export const listHeadQuarterOptions = () =>
+  axios.get(`${BASE_URL}/api/head-quarter-masters/options`);
+
 export const getRepresentative = (id) => axios.get(`${base}/${id}`);
 
 export const createRepresentative = (data) => axios.post(base, data);

@@ -18,7 +18,7 @@ function DetailBlock({ report }) {
       </div>
       {report.entry_type === "report" && (
         <>
-          <div>Area: {report.area?.name || "—"}</div>
+          <div>Area: {report.area?.name || report.head_quarter?.name || "—"}</div>
           <div>Visit: {report.visit_type} — {visit || "—"}</div>
           {report.promotion_lines?.length > 0 && (
             <div className="mt-1">

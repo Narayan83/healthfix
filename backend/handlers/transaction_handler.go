@@ -41,6 +41,15 @@ func getUserID(c *fiber.Ctx) (uint, bool) {
 	}
 }
 
+func containsID(ids []uint, id uint) bool {
+	for _, candidate := range ids {
+		if candidate == id {
+			return true
+		}
+	}
+	return false
+}
+
 func parseDateOnly(s string) (time.Time, error) {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -186,11 +195,20 @@ func CreateDailyCallReport(c *fiber.Ctx) error {
 		if req.AreaID == nil || *req.AreaID == 0 {
 			return c.Status(400).JSON(fiber.Map{"error": "area is required for report"})
 		}
-		var area models.AreaMaster
+		assigned, err := assignedAreaHeadQuarterIDs(transactionDB, userID)
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		headQuarterIDs, assignedToUser := assigned[*req.AreaID]
+		if !assignedToUser || len(headQuarterIDs) == 0 {
+			return c.Status(403).JSON(fiber.Map{"error": "Area is not assigned to your representative"})
+		}
+		var area models.Area
 		if err := transactionDB.First(&area, *req.AreaID).Error; err != nil {
 			return c.Status(400).JSON(fiber.Map{"error": "Invalid area"})
 		}
 		report.AreaID = req.AreaID
+		report.HeadQuarterID = &headQuarterIDs[0]
 		report.VisitType = visitType
 
 		if visitType == models.DCRVisitTypeDoctor {
@@ -201,8 +219,8 @@ func CreateDailyCallReport(c *fiber.Ctx) error {
 			if err := transactionDB.First(&doc, *req.DoctorID).Error; err != nil {
 				return c.Status(400).JSON(fiber.Map{"error": "Invalid doctor"})
 			}
-			if doc.AreaID == nil || *doc.AreaID != *req.AreaID {
-				return c.Status(400).JSON(fiber.Map{"error": "Doctor does not belong to selected area"})
+			if doc.AreaID == nil || !containsID(headQuarterIDs, *doc.AreaID) {
+				return c.Status(400).JSON(fiber.Map{"error": "Doctor does not belong to a head quarter assigned for this area"})
 			}
 			report.DoctorID = req.DoctorID
 		} else {
@@ -213,8 +231,8 @@ func CreateDailyCallReport(c *fiber.Ctx) error {
 			if err := transactionDB.First(&ch, *req.ChemistID).Error; err != nil {
 				return c.Status(400).JSON(fiber.Map{"error": "Invalid chemist"})
 			}
-			if ch.AreaID != nil && *ch.AreaID != *req.AreaID {
-				return c.Status(400).JSON(fiber.Map{"error": "Chemist does not belong to selected area"})
+			if ch.AreaID != nil && !containsID(headQuarterIDs, *ch.AreaID) {
+				return c.Status(400).JSON(fiber.Map{"error": "Chemist does not belong to a head quarter assigned for this area"})
 			}
 			report.ChemistID = req.ChemistID
 		}

@@ -127,6 +127,7 @@ func GetDailyCallDetails(c *fiber.Ctx) error {
 	err = transactionDB.
 		Where("entry_date = ? AND user_id = ?", dateOnly(entryDate), userID).
 		Preload("Area").
+		Preload("HeadQuarter").
 		Preload("Doctor").
 		Preload("Chemist").
 		Preload("PromotionLines.PromotionItem").

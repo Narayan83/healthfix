@@ -18,6 +18,7 @@ export const menuItems = [
       { title: "Doctor Master", path: "/Doctor-master" },
       { title: "Chemist Master", path: "/chemist-master" },
       { title: "Designation Master", path: "/Designation-master" },
+      { title: "Area Master", path: "/area-master" },
       { title: "Head Quarter Master", path: "/head-quarter-master" },
       { title: "Stockist Master", path: "/stockist-master" },
       { title: "Promotion Item Master", path: "/promotion-item-master" },

@@ -30,6 +30,7 @@ func init() {
 		&models.UserRoleMapping{},
 		&models.UserMenuPermission{},
 		&models.AuditLog{},
+		&models.Area{},
 		&models.AreaMaster{},
 		&models.DoctorMaster{},
 		&models.ChemistMaster{},
@@ -196,7 +197,15 @@ func main() {
 	api.Put("/area-masters/:id", handler.UpdateAreaMaster)
 	api.Delete("/area-masters/:id", handler.DeleteAreaMaster)
 
-	// Head Quarter Master (alias of area-masters)
+	api.Get("/areas/assigned-options", handler.GetAssignedAreaOptions)
+	api.Get("/areas/options", handler.GetAreaOptions)
+	api.Get("/areas", handler.GetAreas)
+	api.Get("/areas/:id", handler.GetAreaByID)
+	api.Post("/areas", handler.CreateArea)
+	api.Put("/areas/:id", handler.UpdateArea)
+	api.Delete("/areas/:id", handler.DeleteArea)
+
+	// Head Quarter Master (legacy table: area_masters)
 	api.Get("/head-quarter-masters/options", handler.GetAreaMasterOptions)
 	api.Get("/head-quarter-masters", handler.GetAreaMasters)
 	api.Get("/head-quarter-masters/:id", handler.GetAreaMasterByID)

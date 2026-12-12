@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import MasterListShell from "../../components/masters/MasterListShell";
 import StatusBadge from "../../components/ui/StatusBadge";
-import AreaForm from "./AreaForm";
-import { deleteArea, listAreas } from "./AreaMasterService";
+import AreaMasterForm from "./AreaMasterForm";
+import { deleteArea, listAreas } from "./AreaService";
 
 const columns = [
-  { key: "name", label: "Head Quarter" },
+  { key: "name", label: "Area" },
+  { key: "pincode", label: "Pincode" },
   { key: "status", label: "Status" },
 ];
 
@@ -18,24 +19,26 @@ export default function AreaMaster() {
   const [selectedId, setSelectedId] = useState(null);
   const [showForm, setShowForm] = useState(false);
 
-  const load = () => {
-    listAreas(page, limit, filter).then((res) => {
-      setRows(res.data.data || []);
-      setTotal(res.data.total || 0);
-    });
-  };
+  const load = useCallback(() => {
+    listAreas(page, limit, filter)
+      .then((res) => {
+        setRows(res.data.data || []);
+        setTotal(res.data.total || 0);
+      })
+      .catch((err) => alert(err.response?.data?.error || "Failed to load areas"));
+  }, [page, limit, filter]);
 
   useEffect(() => {
     load();
-  }, [page, filter]);
+  }, [load]);
 
   const handleDelete = async (id) => {
-    if (!window.confirm("Delete this head quarter?")) return;
+    if (!window.confirm("Delete this area?")) return;
     try {
       await deleteArea(id);
       load();
     } catch (err) {
-      alert(err.response?.data?.error || "Failed to delete head quarter");
+      alert(err.response?.data?.error || "Failed to delete area");
     }
   };
 
@@ -43,22 +46,22 @@ export default function AreaMaster() {
 
   return (
     <MasterListShell
-      title="Head Quarter Master"
-      subtitle="Manage head quarters used for doctors, chemists, and stockists."
-      searchPlaceholder="Search head quarters..."
+      title="Area Master"
+      subtitle="Manage areas and optional pincodes."
+      searchPlaceholder="Search areas..."
       searchValue={filter}
       onSearchChange={(v) => {
         setFilter(v);
         setPage(1);
       }}
-      addLabel="+ Add Head Quarter"
+      addLabel="+ Add Area"
       onAdd={() => {
         setSelectedId(null);
         setShowForm(true);
       }}
       showForm={showForm}
       form={
-        <AreaForm
+        <AreaMasterForm
           selectedId={selectedId}
           onSuccess={() => {
             setShowForm(false);
@@ -69,7 +72,7 @@ export default function AreaMaster() {
       }
       columns={columns}
       rows={rows}
-      emptyMessage="No head quarters found. Add a head quarter to get started."
+      emptyMessage="No areas found. Add an area to get started."
       page={page}
       totalPages={totalPages}
       total={total}
@@ -84,6 +87,7 @@ export default function AreaMaster() {
       renderCells={(row) => (
         <>
           <td className="fw-semibold">{row.name}</td>
+          <td>{row.pincode || "—"}</td>
           <td>
             <StatusBadge active={row.status === "active"} />
           </td>

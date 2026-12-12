@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import PageLayout from "../../components/layout/PageLayout";
-import { listAreaOptions } from "../AreaMaster/AreaMasterService";
 import { listPromotionItemOptions } from "../PromotionItemMaster/PromotionItemMasterService";
 import ProductPickerModal from "./ProductPickerModal";
 import {
   checkYesterdayRequirement,
   listChemistsByArea,
   listDoctorsByArea,
+  listReportAreaOptions,
   submitDailyCallReport,
 } from "./DailyCallReportService";
 
@@ -50,7 +50,9 @@ export default function DailyCallReport() {
   const reportBlocked = isReport && !yesterdayOk;
 
   useEffect(() => {
-    listAreaOptions().then((res) => setAreas(res.data.data || []));
+    listReportAreaOptions()
+      .then((res) => setAreas(res.data.data || []))
+      .catch((err) => setError(err.response?.data?.error || "Failed to load assigned areas"));
     listPromotionItemOptions().then((res) => setPromoItems(res.data.data || []));
   }, []);
 
@@ -83,9 +85,23 @@ export default function DailyCallReport() {
     setDoctors([]);
     setChemists([]);
     if (!areaId) return;
-    listDoctorsByArea(areaId).then((res) => setDoctors(res.data.data || []));
-    listChemistsByArea(areaId).then((res) => setChemists(res.data.data || []));
-  }, [areaId]);
+    const assignedArea = areas.find((area) => String(area.id) === String(areaId));
+    const headQuarterIds = assignedArea?.head_quarter_ids || [];
+    if (!headQuarterIds.length) return;
+    let active = true;
+    Promise.all([listDoctorsByArea(headQuarterIds), listChemistsByArea(headQuarterIds)])
+      .then(([doctorsRes, chemistsRes]) => {
+        if (!active) return;
+        setDoctors(doctorsRes.data.data || []);
+        setChemists(chemistsRes.data.data || []);
+      })
+      .catch((err) => {
+        if (active) setError(err.response?.data?.error || "Failed to load area contacts");
+      });
+    return () => {
+      active = false;
+    };
+  }, [areaId, areas]);
 
   const resetReportFields = () => {
     setAreaId("");
@@ -331,7 +347,7 @@ export default function DailyCallReport() {
                           <option value="">Select area</option>
                           {areas.map((a) => (
                             <option key={a.id} value={a.id}>
-                              {a.name}
+                              {a.name}{a.pincode ? ` (${a.pincode})` : ""}
                             </option>
                           ))}
                         </select>

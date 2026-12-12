@@ -14,6 +14,7 @@ import (
 )
 
 var masterDB *gorm.DB
+var errInvalidHeadQuarterIDs = errors.New("One or more selected head quarters do not exist")
 
 func SetMasterDB(db *gorm.DB) {
 	masterDB = db
@@ -187,6 +188,25 @@ func validateDoctorAreaID(areaID *uint) string {
 	return ""
 }
 
+func queryHeadQuarterIDs(c *fiber.Ctx) ([]uint, error) {
+	ids := make([]uint, 0)
+	if id := c.QueryInt("area_id", 0); id > 0 {
+		ids = append(ids, uint(id))
+	}
+	for _, value := range strings.Split(c.Query("head_quarter_ids"), ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		id, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || id == 0 {
+			return nil, errors.New("Invalid head quarter filter")
+		}
+		ids = append(ids, uint(id))
+	}
+	return uniqueIDs(ids), nil
+}
+
 // Doctor Master
 func GetDoctorMasters(c *fiber.Ctx) error {
 	var items []models.DoctorMaster
@@ -197,13 +217,16 @@ func GetDoctorMasters(c *fiber.Ctx) error {
 	offset := (page - 1) * limit
 
 	query := masterDB.Model(&models.DoctorMaster{}).Preload("Area")
-	areaFilter := c.QueryInt("area_id", 0)
-	if areaFilter > 0 {
-		query = query.Where("doctor_masters.area_id = ?", areaFilter)
+	headQuarterIDs, err := queryHeadQuarterIDs(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(headQuarterIDs) > 0 {
+		query = query.Where("doctor_masters.area_id IN ?", headQuarterIDs)
 	}
 	if status := strings.TrimSpace(c.Query("status")); status != "" {
 		query = query.Where("doctor_masters.status = ?", status)
-	} else if areaFilter == 0 {
+	} else if len(headQuarterIDs) == 0 {
 		query = query.Where("doctor_masters.status = ? OR doctor_masters.status = '' OR doctor_masters.status IS NULL", "active")
 	}
 	if filter != "" {
@@ -312,13 +335,16 @@ func GetChemistMasters(c *fiber.Ctx) error {
 	offset := (page - 1) * limit
 
 	query := masterDB.Model(&models.ChemistMaster{}).Preload("Area")
-	areaFilter := c.QueryInt("area_id", 0)
-	if areaFilter > 0 {
-		query = query.Where("chemist_masters.area_id = ?", areaFilter)
+	headQuarterIDs, err := queryHeadQuarterIDs(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(headQuarterIDs) > 0 {
+		query = query.Where("chemist_masters.area_id IN ?", headQuarterIDs)
 	}
 	if status := strings.TrimSpace(c.Query("status")); status != "" {
 		query = query.Where("chemist_masters.status = ?", status)
-	} else if areaFilter == 0 {
+	} else if len(headQuarterIDs) == 0 {
 		query = query.Where("chemist_masters.status = ? OR chemist_masters.status = '' OR chemist_masters.status IS NULL", "active")
 	}
 	if filter != "" {
@@ -472,8 +498,12 @@ func GetRepresentativeMasters(c *fiber.Ctx) error {
 
 func GetRepresentativeMasterByID(c *fiber.Ctx) error {
 	var item models.RepresentativeMaster
-	if err := masterDB.First(&item, c.Params("id")).Error; err != nil {
+	if err := masterDB.Preload("HeadQuarters").First(&item, c.Params("id")).Error; err != nil {
 		return c.Status(404).JSON(fiber.Map{"error": "Not found"})
+	}
+	item.HeadQuarterIDs = make([]uint, 0, len(item.HeadQuarters))
+	for _, hq := range item.HeadQuarters {
+		item.HeadQuarterIDs = append(item.HeadQuarterIDs, hq.ID)
 	}
 	return c.JSON(item)
 }
@@ -486,10 +516,26 @@ func CreateRepresentativeMaster(c *fiber.Ctx) error {
 	if item.Name == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "Representative name is required"})
 	}
+	if err := validateHeadQuarterIDs(item.HeadQuarterIDs); err != nil {
+		if errors.Is(err, errInvalidHeadQuarterIDs) {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 	if item.Status == "" {
 		item.Status = "active"
 	}
-	if err := masterDB.Create(&item).Error; err != nil {
+	headQuarterIDs := item.HeadQuarterIDs
+	item.HeadQuarterIDs = nil
+	if err := masterDB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&item).Error; err != nil {
+			return err
+		}
+		return replaceHeadQuarters(tx, &item, headQuarterIDs)
+	}); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := masterDB.Preload("HeadQuarters").First(&item, item.ID).Error; err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	auditlog.RecordCreate(masterDB, c, "representative_master", strconv.FormatUint(uint64(item.ID), 10), item)
@@ -506,7 +552,28 @@ func UpdateRepresentativeMaster(c *fiber.Ctx) error {
 	if err := c.BodyParser(&update); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
 	}
-	if err := masterDB.Model(&item).Updates(update).Error; err != nil {
+	if update.Name == "" {
+		return c.Status(400).JSON(fiber.Map{"error": "Representative name is required"})
+	}
+	if err := validateHeadQuarterIDs(update.HeadQuarterIDs); err != nil {
+		if errors.Is(err, errInvalidHeadQuarterIDs) {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	headQuarterIDs := update.HeadQuarterIDs
+	if err := masterDB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&item).Updates(map[string]interface{}{
+			"name": update.Name, "code": update.Code, "mobile": update.Mobile,
+			"email": update.Email, "territory": update.Territory, "status": update.Status,
+		}).Error; err != nil {
+			return err
+		}
+		return replaceHeadQuarters(tx, &item, headQuarterIDs)
+	}); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := masterDB.Preload("HeadQuarters").First(&item, item.ID).Error; err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	auditlog.RecordUpdate(masterDB, c, "representative_master", c.Params("id"), oldCopy, item)
@@ -522,6 +589,9 @@ func DeleteRepresentativeMaster(c *fiber.Ctx) error {
 	masterDB.Model(&models.User{}).Where("representative_id = ?", item.ID).Count(&inUse)
 	if inUse > 0 {
 		return c.Status(409).JSON(fiber.Map{"error": "Representative is assigned to one or more users"})
+	}
+	if err := masterDB.Model(&item).Association("HeadQuarters").Clear(); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := masterDB.Delete(&item).Error; err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -548,7 +618,47 @@ func areaNameTaken(name string, excludeID uint) bool {
 	return count > 0
 }
 
-// Area Master
+func validateHeadQuarterIDs(ids []uint) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	var count int64
+	if err := masterDB.Model(&models.AreaMaster{}).Where("id IN ?", ids).Count(&count).Error; err != nil {
+		return err
+	}
+	if count != int64(len(uniqueIDs(ids))) {
+		return errInvalidHeadQuarterIDs
+	}
+	return nil
+}
+
+func uniqueIDs(ids []uint) []uint {
+	unique := make([]uint, 0, len(ids))
+	seen := make(map[uint]struct{}, len(ids))
+	for _, id := range ids {
+		if id == 0 {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	return unique
+}
+
+func replaceHeadQuarters(tx *gorm.DB, representative *models.RepresentativeMaster, ids []uint) error {
+	var headQuarters []models.AreaMaster
+	if len(ids) > 0 {
+		if err := tx.Where("id IN ?", uniqueIDs(ids)).Find(&headQuarters).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Model(representative).Association("HeadQuarters").Replace(&headQuarters)
+}
+
+// Head Quarter Master (legacy table: area_masters)
 func GetAreaMasterOptions(c *fiber.Ctx) error {
 	var items []models.AreaMaster
 	if err := masterDB.Order("name ASC").Find(&items).Error; err != nil {
@@ -564,8 +674,12 @@ func GetAreaMasters(c *fiber.Ctx) error {
 
 func GetAreaMasterByID(c *fiber.Ctx) error {
 	var item models.AreaMaster
-	if err := masterDB.First(&item, c.Params("id")).Error; err != nil {
+	if err := masterDB.Preload("Areas").First(&item, c.Params("id")).Error; err != nil {
 		return c.Status(404).JSON(fiber.Map{"error": "Not found"})
+	}
+	item.AreaIDs = make([]uint, 0, len(item.Areas))
+	for _, area := range item.Areas {
+		item.AreaIDs = append(item.AreaIDs, area.ID)
 	}
 	return c.JSON(item)
 }
@@ -579,16 +693,32 @@ func CreateAreaMaster(c *fiber.Ctx) error {
 	if item.Name == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "Head Quarter name is required"})
 	}
+	if err := validateAreaIDs(item.AreaIDs); err != nil {
+		if errors.Is(err, errInvalidAreaIDs) {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 	if areaNameTaken(item.Name, 0) {
 		return c.Status(409).JSON(fiber.Map{"error": "Head Quarter name already exists"})
 	}
 	if item.Status == "" {
 		item.Status = "active"
 	}
-	if err := masterDB.Create(&item).Error; err != nil {
+	areaIDs := item.AreaIDs
+	item.AreaIDs = nil
+	if err := masterDB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(&item).Error; err != nil {
+			return err
+		}
+		return replaceAreas(tx, &item, areaIDs)
+	}); err != nil {
 		if _, ok := productDuplicateError(err); ok {
 			return c.Status(409).JSON(fiber.Map{"error": "Head Quarter name already exists"})
 		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err := masterDB.Preload("Areas").First(&item, item.ID).Error; err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	auditlog.RecordCreate(masterDB, c, "area_master", strconv.FormatUint(uint64(item.ID), 10), item)
@@ -609,16 +739,30 @@ func UpdateAreaMaster(c *fiber.Ctx) error {
 	if update.Name == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "Head Quarter name is required"})
 	}
+	if err := validateAreaIDs(update.AreaIDs); err != nil {
+		if errors.Is(err, errInvalidAreaIDs) {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 	if areaNameTaken(update.Name, item.ID) {
 		return c.Status(409).JSON(fiber.Map{"error": "Head Quarter name already exists"})
 	}
-	if err := masterDB.Model(&item).Updates(update).Error; err != nil {
+	areaIDs := update.AreaIDs
+	if err := masterDB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&item).Updates(map[string]interface{}{
+			"name": update.Name, "status": update.Status,
+		}).Error; err != nil {
+			return err
+		}
+		return replaceAreas(tx, &item, areaIDs)
+	}); err != nil {
 		if _, ok := productDuplicateError(err); ok {
 			return c.Status(409).JSON(fiber.Map{"error": "Head Quarter name already exists"})
 		}
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	if err := masterDB.First(&item, c.Params("id")).Error; err != nil {
+	if err := masterDB.Preload("Areas").First(&item, c.Params("id")).Error; err != nil {
 		return c.Status(404).JSON(fiber.Map{"error": "Not found"})
 	}
 	auditlog.RecordUpdate(masterDB, c, "area_master", c.Params("id"), oldCopy, item)
@@ -631,6 +775,14 @@ func DeleteAreaMaster(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "Not found"})
 	}
 	var inUse int64
+	if err := masterDB.Model(&models.RepresentativeMaster{}).
+		Joins("JOIN representative_head_quarters ON representative_head_quarters.representative_id = representative_masters.id").
+		Where("representative_head_quarters.head_quarter_id = ?", item.ID).Count(&inUse).Error; err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if inUse > 0 {
+		return c.Status(409).JSON(fiber.Map{"error": "Head Quarter is assigned to one or more representatives"})
+	}
 	masterDB.Model(&models.DoctorMaster{}).Where("area_id = ?", item.ID).Count(&inUse)
 	if inUse > 0 {
 		return c.Status(409).JSON(fiber.Map{"error": "Head Quarter is assigned to one or more doctors"})
@@ -642,6 +794,15 @@ func DeleteAreaMaster(c *fiber.Ctx) error {
 	masterDB.Model(&models.StockistMaster{}).Where("area_id = ?", item.ID).Count(&inUse)
 	if inUse > 0 {
 		return c.Status(409).JSON(fiber.Map{"error": "Head Quarter is assigned to one or more stockists"})
+	}
+	if err := masterDB.Model(&models.DailyCallReport{}).Where("area_id = ?", item.ID).Count(&inUse).Error; err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if inUse > 0 {
+		return c.Status(409).JSON(fiber.Map{"error": "Head Quarter is used by one or more daily call reports"})
+	}
+	if err := masterDB.Model(&item).Association("Areas").Clear(); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err := masterDB.Delete(&item).Error; err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -1082,4 +1243,3 @@ func DeletePromotionStockEntry(c *fiber.Ctx) error {
 	auditlog.RecordDelete(masterDB, c, "promotion_stock_entry", c.Params("id"), item)
 	return c.JSON(fiber.Map{"message": "Deleted"})
 }
-

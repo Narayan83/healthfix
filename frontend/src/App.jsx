@@ -32,6 +32,7 @@ import DesignationMaster from "./pages/DesignationMaster/DesignationMaster";
 import ProductMaster from "./pages/ProductMaster/ProductMaster";
 import DoctorMaster from "./pages/DoctorMaster/DoctorMaster";
 import AreaMaster from "./pages/AreaMaster/AreaMaster";
+import HeadQuarterMaster from "./pages/AreaMaster/HeadQuarterMaster";
 import StockistMaster from "./pages/StockistMaster/StockistMaster";
 import RepresentativeMaster from "./pages/RepresentativeMaster/RepresentativeMaster";
 import PromotionItemMaster from "./pages/PromotionItemMaster/PromotionItemMaster";
@@ -151,7 +152,7 @@ function App() {
           <Route path="/Designation-master" element={<DesignationMaster />} />
           <Route path="/Doctor-master" element={<DoctorMaster />} />
           <Route path="/area-master" element={<AreaMaster />} />
-          <Route path="/head-quarter-master" element={<AreaMaster />} />
+          <Route path="/head-quarter-master" element={<HeadQuarterMaster />} />
           <Route path="/Product-master" element={<ProductMaster />} />
           <Route path="/product-master" element={<ProductMaster />} />
           <Route path="/promotion-item-master" element={<PromotionItemMaster />} />

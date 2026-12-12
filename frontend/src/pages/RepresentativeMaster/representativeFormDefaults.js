@@ -5,4 +5,5 @@ export const defaultRepresentativeForm = {
   email: "",
   territory: "",
   status: "active",
+  head_quarter_ids: [],
 };
