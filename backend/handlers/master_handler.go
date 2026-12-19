@@ -493,7 +493,36 @@ func GetRepresentativeMasterOptions(c *fiber.Ctx) error {
 
 func GetRepresentativeMasters(c *fiber.Ctx) error {
 	var items []models.RepresentativeMaster
-	return listMaster(c, &items, "name ASC", "name", "code", "mobile", "email", "territory")
+	var total int64
+	page := c.QueryInt("page", 1)
+	limit := c.QueryInt("limit", 10)
+	filter := c.Query("filter")
+	offset := (page - 1) * limit
+
+	query := masterDB.Model(&models.RepresentativeMaster{})
+	if filter != "" {
+		like := "%" + filter + "%"
+		query = query.Where(
+			"name ILIKE ? OR code ILIKE ? OR mobile ILIKE ? OR email ILIKE ? OR territory ILIKE ?",
+			like, like, like, like, like,
+		)
+	}
+	query.Count(&total)
+	if err := query.Preload("HeadQuarters").Limit(limit).Offset(offset).Order("name ASC").Find(&items).Error; err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	for i := range items {
+		items[i].HeadQuarterIDs = make([]uint, 0, len(items[i].HeadQuarters))
+		for _, hq := range items[i].HeadQuarters {
+			items[i].HeadQuarterIDs = append(items[i].HeadQuarterIDs, hq.ID)
+		}
+	}
+	return c.JSON(fiber.Map{
+		"data":  items,
+		"page":  page,
+		"limit": limit,
+		"total": total,
+	})
 }
 
 func GetRepresentativeMasterByID(c *fiber.Ctx) error {
@@ -669,7 +698,32 @@ func GetAreaMasterOptions(c *fiber.Ctx) error {
 
 func GetAreaMasters(c *fiber.Ctx) error {
 	var items []models.AreaMaster
-	return listMaster(c, &items, "name ASC", "name")
+	var total int64
+	page := c.QueryInt("page", 1)
+	limit := c.QueryInt("limit", 10)
+	filter := c.Query("filter")
+	offset := (page - 1) * limit
+
+	query := masterDB.Model(&models.AreaMaster{})
+	if filter != "" {
+		query = query.Where("name ILIKE ?", "%"+filter+"%")
+	}
+	query.Count(&total)
+	if err := query.Preload("Areas").Limit(limit).Offset(offset).Order("name ASC").Find(&items).Error; err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	for i := range items {
+		items[i].AreaIDs = make([]uint, 0, len(items[i].Areas))
+		for _, area := range items[i].Areas {
+			items[i].AreaIDs = append(items[i].AreaIDs, area.ID)
+		}
+	}
+	return c.JSON(fiber.Map{
+		"data":  items,
+		"page":  page,
+		"limit": limit,
+		"total": total,
+	})
 }
 
 func GetAreaMasterByID(c *fiber.Ctx) error {

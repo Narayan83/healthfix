@@ -9,6 +9,7 @@ const columns = [
   { key: "code", label: "Code" },
   { key: "mobile", label: "Mobile" },
   { key: "territory", label: "Territory" },
+  { key: "head_quarters", label: "Head Quarter" },
   { key: "status", label: "Status" },
 ];
 
@@ -90,6 +91,9 @@ export default function RepresentativeMaster() {
           <td>{row.code || "—"}</td>
           <td>{row.mobile || "—"}</td>
           <td>{row.territory || "—"}</td>
+          <td>
+            {(row.head_quarters || []).map((hq) => hq.name).filter(Boolean).join(", ") || "—"}
+          </td>
           <td>
             <StatusBadge active={row.status === "active"} />
           </td>

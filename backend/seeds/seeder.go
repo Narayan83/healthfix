@@ -38,6 +38,9 @@ func SeedMenus() {
 	if err := DedupeRootMenusByURL(initializers.DB); err != nil {
 		log.Printf("DedupeRootMenusByURL: %v", err)
 	}
+	if err := DedupeChildMenusByURL(initializers.DB); err != nil {
+		log.Printf("DedupeChildMenusByURL: %v", err)
+	}
 
 	var menuCount int64
 	if err := initializers.DB.Model(&models.Menu{}).Count(&menuCount).Error; err != nil {

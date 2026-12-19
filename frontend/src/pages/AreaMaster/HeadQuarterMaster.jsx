@@ -6,6 +6,7 @@ import { deleteHeadQuarter, listHeadQuarters } from "./AreaMasterService";
 
 const columns = [
   { key: "name", label: "Head Quarter" },
+  { key: "areas", label: "Areas" },
   { key: "status", label: "Status" },
 ];
 
@@ -86,6 +87,7 @@ export default function HeadQuarterMaster() {
       renderCells={(row) => (
         <>
           <td className="fw-semibold">{row.name}</td>
+          <td>{(row.areas || []).length}</td>
           <td>
             <StatusBadge active={row.status === "active"} />
           </td>

@@ -57,7 +57,7 @@ export default function ChemistForm({ selectedId, onSuccess, onCancel }) {
             />
           </div>
           <div className="col-12 col-md-6">
-            <label className="form-label">Search Place</label>
+            <label className="form-label">Area</label>
             <input
               type="text"
               className="form-control"

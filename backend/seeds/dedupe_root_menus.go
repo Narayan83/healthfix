@@ -54,3 +54,37 @@ func rootDedupeKey(r models.Menu) string {
 	}
 	return fmt.Sprintf("id:%d", r.ID)
 }
+
+func DedupeChildMenusByURL(db *gorm.DB) error {
+	var children []models.Menu
+	if err := db.Where("parent_id IS NOT NULL AND url <> ''").Order("id ASC").Find(&children).Error; err != nil {
+		return err
+	}
+	groups := make(map[string][]models.Menu)
+	for _, child := range children {
+		key := strings.TrimSpace(strings.ToLower(child.URL))
+		groups[key] = append(groups[key], child)
+	}
+
+	return db.Transaction(func(tx *gorm.DB) error {
+		for _, group := range groups {
+			if len(group) < 2 {
+				continue
+			}
+			dupIDs := make([]uint, 0, len(group)-1)
+			for _, child := range group[1:] {
+				dupIDs = append(dupIDs, child.ID)
+			}
+			if err := rolemenu.RepointRoleManagementFKIfDeleting(tx, dupIDs); err != nil {
+				return err
+			}
+			if err := rolemenu.PrunePermissionKeysForMenuIDs(tx, dupIDs); err != nil {
+				return err
+			}
+			if err := tx.Where("id IN ?", dupIDs).Delete(&models.Menu{}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
