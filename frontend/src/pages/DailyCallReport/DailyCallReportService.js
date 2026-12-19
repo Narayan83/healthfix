@@ -10,14 +10,31 @@ export const checkYesterdayRequirement = (entryDate) =>
 export const submitDailyCallReport = (payload) =>
   axios.post(base, payload, { headers: { "Content-Type": "application/json" } });
 
+export const submitDailyCallReportsBatch = (payload) =>
+  axios.post(`${base}/batch`, payload, { headers: { "Content-Type": "application/json" } });
+
 export const listReportAreaOptions = listAssignedAreaOptions;
 
-export const listDoctorsByArea = (headQuarterIds, filter = "") =>
+export const listDoctorsByArea = (areaIds, headQuarterIds = [], filter = "") =>
   axios.get(`${BASE_URL}/api/doctor-masters`, {
-    params: { page: 1, limit: 500, head_quarter_ids: headQuarterIds.join(","), filter },
+    params: {
+      page: 1,
+      limit: 1000,
+      area_ids: areaIds.join(","),
+      head_quarter_ids: headQuarterIds.join(","),
+      status: "active",
+      filter,
+    },
   });
 
-export const listChemistsByArea = (headQuarterIds, filter = "") =>
+export const listChemistsByArea = (areaIds, headQuarterIds = [], filter = "") =>
   axios.get(`${BASE_URL}/api/chemist-masters`, {
-    params: { page: 1, limit: 500, head_quarter_ids: headQuarterIds.join(","), filter },
+    params: {
+      page: 1,
+      limit: 1000,
+      area_ids: areaIds.join(","),
+      head_quarter_ids: headQuarterIds.join(","),
+      status: "active",
+      filter,
+    },
   });

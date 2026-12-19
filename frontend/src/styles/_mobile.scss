@@ -217,6 +217,49 @@ $hf-mobile-nav-h: 64px;
     margin-bottom: 0.35rem;
   }
 
+  .hf-dcr-area-select {
+    position: relative;
+  }
+
+  .hf-dcr-area-select__toggle {
+    min-height: 42px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hf-dcr-area-select__menu {
+    position: absolute;
+    z-index: 20;
+    left: 0;
+    right: 0;
+    margin-top: 0.25rem;
+    max-height: 240px;
+    overflow: auto;
+    background: #fff;
+    border: 1px solid #dbe3ee;
+    border-radius: 10px;
+    padding: 0.6rem;
+    box-shadow: 0 10px 24px rgb(15 23 42 / 0.12);
+  }
+
+  .hf-dcr-area-select__option {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.3rem 0.15rem;
+    font-size: 0.875rem;
+    cursor: pointer;
+  }
+
+  .hf-dcr-grid tbody tr {
+    cursor: pointer;
+  }
+
+  .hf-dcr-product-card {
+    min-height: 220px;
+  }
+
   .hf-dcr-bottom-panel {
     display: none;
   }

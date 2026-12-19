@@ -165,22 +165,19 @@ func DeleteArea(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"message": "Deleted"})
 }
 
-func assignedAreaHeadQuarterIDs(db *gorm.DB, userID uint) (map[uint][]uint, error) {
-	var user models.User
-	err := db.Preload("Representative.HeadQuarters.Areas").First(&user, userID).Error
-	if err != nil {
-		return nil, err
-	}
+func areaIsActive(status string) bool {
+	status = strings.TrimSpace(status)
+	return status == "" || strings.EqualFold(status, "active")
+}
+
+func collectHeadQuarterAreas(headQuarters []models.AreaMaster) map[uint][]uint {
 	result := make(map[uint][]uint)
-	if user.Representative == nil {
-		return result, nil
-	}
-	for _, hq := range user.Representative.HeadQuarters {
-		if hq.Status != "active" {
+	for _, hq := range headQuarters {
+		if !areaIsActive(hq.Status) {
 			continue
 		}
 		for _, area := range hq.Areas {
-			if area.Status == "active" {
+			if areaIsActive(area.Status) {
 				result[area.ID] = append(result[area.ID], hq.ID)
 			}
 		}
@@ -188,7 +185,27 @@ func assignedAreaHeadQuarterIDs(db *gorm.DB, userID uint) (map[uint][]uint, erro
 	for areaID, hqIDs := range result {
 		result[areaID] = uniqueIDs(hqIDs)
 	}
-	return result, nil
+	return result
+}
+
+func allActiveAreaHeadQuarterIDs(db *gorm.DB) (map[uint][]uint, error) {
+	var headQuarters []models.AreaMaster
+	if err := db.Preload("Areas").Find(&headQuarters).Error; err != nil {
+		return nil, err
+	}
+	return collectHeadQuarterAreas(headQuarters), nil
+}
+
+func assignedAreaHeadQuarterIDs(db *gorm.DB, userID uint) (map[uint][]uint, error) {
+	var user models.User
+	err := db.Preload("Representative.HeadQuarters.Areas").First(&user, userID).Error
+	if err != nil {
+		return nil, err
+	}
+	if user.Representative == nil {
+		return allActiveAreaHeadQuarterIDs(db)
+	}
+	return collectHeadQuarterAreas(user.Representative.HeadQuarters), nil
 }
 
 func GetAssignedAreaOptions(c *fiber.Ctx) error {

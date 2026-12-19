@@ -207,6 +207,72 @@ func queryHeadQuarterIDs(c *fiber.Ctx) ([]uint, error) {
 	return uniqueIDs(ids), nil
 }
 
+func queryAssignedAreaIDs(c *fiber.Ctx) ([]uint, error) {
+	ids := make([]uint, 0)
+	for _, value := range strings.Split(c.Query("area_ids"), ",") {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		id, err := strconv.ParseUint(value, 10, 64)
+		if err != nil || id == 0 {
+			return nil, errors.New("Invalid area filter")
+		}
+		ids = append(ids, uint(id))
+	}
+	return uniqueIDs(ids), nil
+}
+
+type areaMatchContext struct {
+	Selected       []models.Area
+	SelectedName   []string
+	HeadQuarterIDs []uint
+}
+
+func loadAreaMatchContext(areaIDs []uint) (areaMatchContext, error) {
+	ctx := areaMatchContext{}
+	if len(areaIDs) == 0 {
+		return ctx, nil
+	}
+	if err := masterDB.Where("id IN ?", areaIDs).Find(&ctx.Selected).Error; err != nil {
+		return ctx, err
+	}
+	if len(ctx.Selected) != len(areaIDs) {
+		return ctx, errors.New("Invalid area filter")
+	}
+	for _, area := range ctx.Selected {
+		ctx.SelectedName = append(ctx.SelectedName, area.Name)
+	}
+	assigned, err := allActiveAreaHeadQuarterIDs(masterDB)
+	if err != nil {
+		return ctx, err
+	}
+	hqIDs := make([]uint, 0)
+	for _, areaID := range areaIDs {
+		hqIDs = append(hqIDs, assigned[areaID]...)
+	}
+	ctx.HeadQuarterIDs = uniqueIDs(hqIDs)
+	return ctx, nil
+}
+
+func paginateSlice[T any](items []T, page, limit int) []T {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	start := (page - 1) * limit
+	if start >= len(items) {
+		return []T{}
+	}
+	end := start + limit
+	if end > len(items) {
+		end = len(items)
+	}
+	return items[start:end]
+}
+
 // Doctor Master
 func GetDoctorMasters(c *fiber.Ctx) error {
 	var items []models.DoctorMaster
@@ -221,12 +287,23 @@ func GetDoctorMasters(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
+	areaIDs, err := queryAssignedAreaIDs(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	areaCtx, err := loadAreaMatchContext(areaIDs)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(headQuarterIDs) == 0 {
+		headQuarterIDs = areaCtx.HeadQuarterIDs
+	}
 	if len(headQuarterIDs) > 0 {
 		query = query.Where("doctor_masters.area_id IN ?", headQuarterIDs)
 	}
 	if status := strings.TrimSpace(c.Query("status")); status != "" {
 		query = query.Where("doctor_masters.status = ?", status)
-	} else if len(headQuarterIDs) == 0 {
+	} else if len(headQuarterIDs) == 0 && len(areaIDs) == 0 {
 		query = query.Where("doctor_masters.status = ? OR doctor_masters.status = '' OR doctor_masters.status IS NULL", "active")
 	}
 	if filter != "" {
@@ -238,9 +315,23 @@ func GetDoctorMasters(c *fiber.Ctx) error {
 			)
 	}
 
-	query.Count(&total)
-	if err := query.Limit(limit).Offset(offset).Order("full_name ASC").Find(&items).Error; err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	if len(areaIDs) > 0 {
+		if err := query.Order("full_name ASC").Find(&items).Error; err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		filtered := make([]models.DoctorMaster, 0, len(items))
+		for _, item := range items {
+			if doctorBelongsToAreas(item.City, areaCtx.SelectedName) {
+				filtered = append(filtered, item)
+			}
+		}
+		total = int64(len(filtered))
+		items = paginateSlice(filtered, page, limit)
+	} else {
+		query.Count(&total)
+		if err := query.Limit(limit).Offset(offset).Order("full_name ASC").Find(&items).Error; err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 
 	return c.JSON(fiber.Map{
@@ -339,12 +430,23 @@ func GetChemistMasters(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
+	areaIDs, err := queryAssignedAreaIDs(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	areaCtx, err := loadAreaMatchContext(areaIDs)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(headQuarterIDs) == 0 {
+		headQuarterIDs = areaCtx.HeadQuarterIDs
+	}
 	if len(headQuarterIDs) > 0 {
 		query = query.Where("chemist_masters.area_id IN ?", headQuarterIDs)
 	}
 	if status := strings.TrimSpace(c.Query("status")); status != "" {
 		query = query.Where("chemist_masters.status = ?", status)
-	} else if len(headQuarterIDs) == 0 {
+	} else if len(headQuarterIDs) == 0 && len(areaIDs) == 0 {
 		query = query.Where("chemist_masters.status = ? OR chemist_masters.status = '' OR chemist_masters.status IS NULL", "active")
 	}
 	if filter != "" {
@@ -353,6 +455,25 @@ func GetChemistMasters(c *fiber.Ctx) error {
 			"chemist_masters.name ILIKE ? OR chemist_masters.owner_name ILIKE ? OR chemist_masters.search_place ILIKE ? OR chemist_masters.mobile ILIKE ?",
 			like, like, like, like,
 		)
+	}
+	if len(areaIDs) > 0 {
+		if err := query.Order("name ASC").Find(&items).Error; err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		filtered := make([]models.ChemistMaster, 0, len(items))
+		for _, item := range items {
+			if chemistBelongsToAreas(item.SearchPlace, areaCtx.SelectedName) {
+				filtered = append(filtered, item)
+			}
+		}
+		total = int64(len(filtered))
+		items = paginateSlice(filtered, page, limit)
+		return c.JSON(fiber.Map{
+			"data":  items,
+			"page":  page,
+			"limit": limit,
+			"total": total,
+		})
 	}
 	query.Count(&total)
 	if err := query.Limit(limit).Offset(offset).Order("name ASC").Find(&items).Error; err != nil {

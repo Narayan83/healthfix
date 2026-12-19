@@ -261,6 +261,7 @@ func main() {
 	// transactions / daily call report
 	api.Get("/daily-call-reports/yesterday-check", handler.CheckDCRYesterdayRequirement)
 	api.Post("/daily-call-reports", handler.CreateDailyCallReport)
+	api.Post("/daily-call-reports/batch", handler.CreateDailyCallReportsBatch)
 
 	// reports
 	api.Get("/reports/daily-call/representatives", handler.GetDailyCallRepresentatives)
