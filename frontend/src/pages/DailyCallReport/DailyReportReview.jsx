@@ -49,6 +49,7 @@ export default function DailyReportReview() {
   const [yesterdayOk, setYesterdayOk] = useState(true);
   const [yesterdayMsg, setYesterdayMsg] = useState("");
   const [history, setHistory] = useState([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const readOnly = status === "submitted";
   const isReport = entryType === "report";
@@ -291,27 +292,40 @@ export default function DailyReportReview() {
       {history.length > 0 && (
         <div className="card border-0 shadow-sm hf-dcr-card mb-2">
           <div className="card-body hf-dcr-card-body">
-            <div className="small fw-semibold mb-2">Past submissions</div>
-            <div className="list-group">
-              {history.map((row) => (
-                <button
-                  key={row.entry_date}
-                  type="button"
-                  className={`list-group-item list-group-item-action text-start${
-                    row.entry_date === entryDate ? " active" : ""
-                  }`}
-                  onClick={() => setEntryDate(row.entry_date)}
-                >
-                  <div className="d-flex justify-content-between gap-2">
-                    <span>{row.entry_date}</span>
-                    <span className="text-capitalize">
-                      {row.status}
-                      {row.entry_type ? ` · ${row.entry_type}` : ""}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </div>
+            <button
+              type="button"
+              className="hf-dcr-collapse-toggle"
+              onClick={() => setHistoryOpen((open) => !open)}
+              aria-expanded={historyOpen}
+            >
+              <span>
+                Past submissions
+                <span className="text-muted fw-normal"> ({history.length})</span>
+              </span>
+              <span>{historyOpen ? "Hide" : "Show"}</span>
+            </button>
+            {historyOpen && (
+              <div className="list-group mt-2">
+                {history.map((row) => (
+                  <button
+                    key={row.entry_date}
+                    type="button"
+                    className={`list-group-item list-group-item-action text-start${
+                      row.entry_date === entryDate ? " active" : ""
+                    }`}
+                    onClick={() => setEntryDate(row.entry_date)}
+                  >
+                    <div className="d-flex justify-content-between gap-2">
+                      <span>{row.entry_date}</span>
+                      <span className="text-capitalize">
+                        {row.status}
+                        {row.entry_type ? ` · ${row.entry_type}` : ""}
+                      </span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
