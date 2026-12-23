@@ -208,28 +208,21 @@ func assignedAreaHeadQuarterIDs(db *gorm.DB, userID uint) (map[uint][]uint, erro
 	return collectHeadQuarterAreas(user.Representative.HeadQuarters), nil
 }
 
-func GetAssignedAreaOptions(c *fiber.Ctx) error {
-	userID, ok := getUserID(c)
-	if !ok {
-		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
-	}
+func assignedAreaOptionsForUser(userID uint) ([]assignedAreaOption, error) {
 	assigned, err := assignedAreaHeadQuarterIDs(transactionDB, userID)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
-		}
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return nil, err
 	}
 	ids := make([]uint, 0, len(assigned))
 	for id := range assigned {
 		ids = append(ids, id)
 	}
 	if len(ids) == 0 {
-		return c.JSON(fiber.Map{"data": []assignedAreaOption{}})
+		return []assignedAreaOption{}, nil
 	}
 	var items []models.Area
 	if err := transactionDB.Where("id IN ?", ids).Order("name ASC").Find(&items).Error; err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return nil, err
 	}
 	options := make([]assignedAreaOption, 0, len(items))
 	for _, area := range items {
@@ -237,6 +230,36 @@ func GetAssignedAreaOptions(c *fiber.Ctx) error {
 			ID: area.ID, Name: area.Name, Pincode: area.Pincode,
 			HeadQuarterIDs: assigned[area.ID],
 		})
+	}
+	return options, nil
+}
+
+func GetAssignedAreaOptions(c *fiber.Ctx) error {
+	userID, ok := getUserID(c)
+	if !ok {
+		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
+	}
+	options, err := assignedAreaOptionsForUser(userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"data": options})
+}
+
+func GetDailyCallUserAreas(c *fiber.Ctx) error {
+	userID := uint(c.QueryInt("user_id", 0))
+	if userID == 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "user_id is required"})
+	}
+	options, err := assignedAreaOptionsForUser(userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.Status(404).JSON(fiber.Map{"error": "User not found"})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"data": options})
 }

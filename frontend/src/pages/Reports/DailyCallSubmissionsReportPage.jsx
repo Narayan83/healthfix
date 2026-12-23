@@ -5,7 +5,7 @@ export default function DailyCallSubmissionsReportPage() {
   return (
     <PageLayout
       title="Daily Call Submissions"
-      subtitle="Representatives who submitted on the selected date, with full visit details."
+      subtitle="View submitted reports for any date. Admins can edit a submission; each change is written to the audit log."
     >
       <div className="card border-0 shadow-sm">
         <div className="card-body">

@@ -85,7 +85,7 @@ func main() {
 
 	app.Use(cors.New(cors.Config{
 		AllowOrigins: "*",
-		AllowHeaders: "Origin, Content-Type, Accept, Authorization",
+		AllowHeaders: "Origin, Content-Type, Accept, Authorization, X-Audit-Menu",
 		AllowMethods: "GET,POST,PUT,PATCH,DELETE,OPTIONS",
 	}))
 
@@ -267,6 +267,7 @@ func main() {
 
 	// transactions / daily call report
 	api.Get("/daily-call-reports/yesterday-check", handler.CheckDCRYesterdayRequirement)
+	api.Get("/daily-call-reports/mine/history", handler.GetMyDailyCallReportHistory)
 	api.Get("/daily-call-reports/mine", handler.GetMyDailyCallReports)
 	api.Put("/daily-call-reports/mine", handler.ReplaceMyDailyCallDraft)
 	api.Post("/daily-call-reports/final-submit", handler.FinalSubmitMyDailyCallReports)
@@ -276,6 +277,8 @@ func main() {
 	// reports
 	api.Get("/reports/daily-call/representatives", handler.GetDailyCallRepresentatives)
 	api.Get("/reports/daily-call/details", handler.GetDailyCallDetails)
+	api.Get("/reports/daily-call/user-areas", handler.GetDailyCallUserAreas)
+	api.Put("/reports/daily-call/details", handler.UpdateDailyCallSubmission)
 	api.Get("/reports/order-products", handler.GetOrderProductsReport)
 	api.Get("/reports/doctor-visits", handler.GetDoctorVisitsReport)
 	api.Get("/reports/promotion-stock", handler.GetPromotionStockReport)

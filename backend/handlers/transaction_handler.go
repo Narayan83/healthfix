@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"health-fix-api/auditlog"
 	"health-fix-api/models"
 
 	"github.com/gofiber/fiber/v2"
@@ -545,6 +546,48 @@ func deleteDraftReports(tx *gorm.DB, reports []models.DailyCallReport) error {
 	return tx.Where("id IN ?", ids).Delete(&models.DailyCallReport{}).Error
 }
 
+func GetMyDailyCallReportHistory(c *fiber.Ctx) error {
+	userID, ok := getUserID(c)
+	if !ok {
+		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
+	}
+
+	type historyRow struct {
+		EntryDate  time.Time `gorm:"column:entry_date"`
+		EntryType  string    `gorm:"column:entry_type"`
+		Status     string    `gorm:"column:status"`
+		VisitCount int64     `gorm:"column:visit_count"`
+	}
+	var rows []historyRow
+	if err := transactionDB.Model(&models.DailyCallReport{}).
+		Select("entry_date, MAX(entry_type) as entry_type, MAX(status) as status, COUNT(*) as visit_count").
+		Where("user_id = ?", userID).
+		Group("entry_date").
+		Order("entry_date DESC").
+		Limit(180).
+		Scan(&rows).Error; err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	out := make([]fiber.Map, 0, len(rows))
+	for _, row := range rows {
+		status := row.Status
+		if status == "" {
+			status = models.DCRStatusSubmitted
+		}
+		if userHasDraftForDate(userID, row.EntryDate) {
+			status = models.DCRStatusDraft
+		}
+		out = append(out, fiber.Map{
+			"entry_date":  dateOnly(row.EntryDate).Format("2006-01-02"),
+			"entry_type":  row.EntryType,
+			"status":      status,
+			"visit_count": row.VisitCount,
+		})
+	}
+	return c.JSON(fiber.Map{"data": out, "count": len(out)})
+}
+
 func GetMyDailyCallReports(c *fiber.Ctx) error {
 	userID, ok := getUserID(c)
 	if !ok {
@@ -795,5 +838,328 @@ func FinalSubmitMyDailyCallReports(c *fiber.Ctx) error {
 		"status":     models.DCRStatusSubmitted,
 		"data":       loaded,
 		"count":      len(loaded),
+	})
+}
+
+type promoTotals struct {
+	Quantity float64
+	Value    float64
+}
+
+func collectPromoTotals(reports []models.DailyCallReport) map[uint]promoTotals {
+	out := map[uint]promoTotals{}
+	for _, report := range reports {
+		for _, line := range report.PromotionLines {
+			current := out[line.PromotionItemID]
+			current.Quantity += line.Quantity
+			current.Value += line.Value
+			out[line.PromotionItemID] = current
+		}
+	}
+	return out
+}
+
+func collectPromoTotalsFromVisits(visits []dcrVisitInput) map[uint]promoTotals {
+	out := map[uint]promoTotals{}
+	for _, visit := range visits {
+		for _, line := range visit.PromotionLines {
+			if line.PromotionItemID == 0 {
+				continue
+			}
+			current := out[line.PromotionItemID]
+			current.Quantity += line.Quantity
+			current.Value += line.Value
+			out[line.PromotionItemID] = current
+		}
+	}
+	return out
+}
+
+func applyPromotionStockDelta(tx *gorm.DB, oldTotals, newTotals map[uint]promoTotals, entryDate time.Time, remarks string) error {
+	ids := map[uint]struct{}{}
+	for id := range oldTotals {
+		ids[id] = struct{}{}
+	}
+	for id := range newTotals {
+		ids[id] = struct{}{}
+	}
+	for id := range ids {
+		oldVal := oldTotals[id]
+		newVal := newTotals[id]
+		qtyDiff := newVal.Quantity - oldVal.Quantity
+		valueDiff := newVal.Value - oldVal.Value
+		if qtyDiff == 0 && valueDiff == 0 {
+			continue
+		}
+		write := func(entryType string, qty, val float64) error {
+			if qty == 0 && val == 0 {
+				return nil
+			}
+			return tx.Create(&models.PromotionStockEntry{
+				PromotionItemID: id,
+				EntryType:       entryType,
+				Quantity:        qty,
+				Value:           val,
+				EntryDate:       entryDate,
+				Remarks:         remarks,
+			}).Error
+		}
+		if qtyDiff >= 0 && valueDiff >= 0 {
+			if err := write(models.PromotionStockEntryDeduct, qtyDiff, valueDiff); err != nil {
+				return err
+			}
+			continue
+		}
+		if qtyDiff <= 0 && valueDiff <= 0 {
+			if err := write(models.PromotionStockEntryAdd, -qtyDiff, -valueDiff); err != nil {
+				return err
+			}
+			continue
+		}
+		if qtyDiff > 0 {
+			if err := write(models.PromotionStockEntryDeduct, qtyDiff, 0); err != nil {
+				return err
+			}
+		} else if qtyDiff < 0 {
+			if err := write(models.PromotionStockEntryAdd, -qtyDiff, 0); err != nil {
+				return err
+			}
+		}
+		if valueDiff > 0 {
+			if err := write(models.PromotionStockEntryDeduct, 0, valueDiff); err != nil {
+				return err
+			}
+		} else if valueDiff < 0 {
+			if err := write(models.PromotionStockEntryAdd, 0, -valueDiff); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func dailyCallAuditSnapshot(userID uint, entryDate time.Time, reports []models.DailyCallReport) fiber.Map {
+	entryType := ""
+	status := ""
+	remarks := ""
+	visits := make([]fiber.Map, 0, len(reports))
+	if len(reports) > 0 {
+		entryType = reports[0].EntryType
+		status = reports[0].Status
+		if status == "" {
+			status = models.DCRStatusSubmitted
+		}
+		remarks = reports[0].Remarks
+	}
+	for _, report := range reports {
+		promos := make([]fiber.Map, 0, len(report.PromotionLines))
+		for _, line := range report.PromotionLines {
+			name := ""
+			if line.PromotionItem != nil {
+				name = line.PromotionItem.ItemName
+			}
+			promos = append(promos, fiber.Map{
+				"promotion_item_id": line.PromotionItemID,
+				"item_name":         name,
+				"quantity":          line.Quantity,
+				"value":             line.Value,
+			})
+		}
+		orders := make([]fiber.Map, 0)
+		if report.Order != nil {
+			for _, line := range report.Order.Lines {
+				code, name := "", ""
+				if line.Product != nil {
+					code = line.Product.ProductCode
+					name = line.Product.Name
+				}
+				orders = append(orders, fiber.Map{
+					"product_id":   line.ProductID,
+					"product_code": code,
+					"name":         name,
+					"quantity":     line.Quantity,
+				})
+			}
+		}
+		doctorName, chemistName, areaName := "", "", ""
+		if report.Doctor != nil {
+			doctorName = report.Doctor.FullName
+		}
+		if report.Chemist != nil {
+			chemistName = report.Chemist.Name
+		}
+		if report.Area != nil {
+			areaName = report.Area.Name
+		}
+		visits = append(visits, fiber.Map{
+			"id":              report.ID,
+			"visit_type":      report.VisitType,
+			"doctor_id":       report.DoctorID,
+			"doctor_name":     doctorName,
+			"chemist_id":      report.ChemistID,
+			"chemist_name":    chemistName,
+			"area_id":         report.AreaID,
+			"area_name":       areaName,
+			"remarks":         report.Remarks,
+			"promotion_lines": promos,
+			"order_lines":     orders,
+		})
+	}
+	return fiber.Map{
+		"user_id":    userID,
+		"entry_date": dateOnly(entryDate).Format("2006-01-02"),
+		"entry_type": entryType,
+		"status":     status,
+		"remarks":    remarks,
+		"visits":     visits,
+	}
+}
+
+func UpdateDailyCallSubmission(c *fiber.Ctx) error {
+	var req struct {
+		UserID    uint            `json:"user_id"`
+		EntryDate string          `json:"entry_date"`
+		EntryType string          `json:"entry_type"`
+		Remarks   string          `json:"remarks"`
+		Visits    []dcrVisitInput `json:"visits"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	if req.UserID == 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "user_id is required"})
+	}
+
+	entryType := strings.ToLower(strings.TrimSpace(req.EntryType))
+	if entryType != models.DCREntryTypeReport &&
+		entryType != models.DCREntryTypeLeave &&
+		entryType != models.DCREntryTypeHoliday {
+		return c.Status(400).JSON(fiber.Map{"error": "entry_type must be report, leave, or holiday"})
+	}
+	entryDate, err := parseDateOnly(req.EntryDate)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid entry_date"})
+	}
+	entryDate = dateOnly(entryDate)
+
+	if userHasDraftForDate(req.UserID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "This date is still a draft. The user must final submit before admin can edit it."})
+	}
+	if !userHasSubmittedForDate(req.UserID, entryDate) {
+		return c.Status(404).JSON(fiber.Map{"error": "No submitted daily report found for this user and date."})
+	}
+	if entryType == models.DCREntryTypeReport && len(req.Visits) == 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "Add at least one doctor or chemist"})
+	}
+
+	existing, err := loadMyDailyCallReports(req.UserID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	oldSnapshot := dailyCallAuditSnapshot(req.UserID, entryDate, existing)
+	oldTotals := collectPromoTotals(existing)
+
+	sharedRemarks := strings.TrimSpace(req.Remarks)
+	reports := make([]models.DailyCallReport, 0)
+	if entryType != models.DCREntryTypeReport {
+		reports = append(reports, models.DailyCallReport{
+			UserID:    req.UserID,
+			EntryType: entryType,
+			EntryDate: entryDate,
+			Remarks:   sharedRemarks,
+			Status:    models.DCRStatusSubmitted,
+		})
+	} else {
+		for _, visit := range req.Visits {
+			report := models.DailyCallReport{
+				UserID:    req.UserID,
+				EntryType: entryType,
+				EntryDate: entryDate,
+				Remarks:   strings.TrimSpace(visit.Remarks),
+				Status:    models.DCRStatusSubmitted,
+			}
+			if report.Remarks == "" {
+				report.Remarks = sharedRemarks
+			}
+			single := createDCRRequest{
+				AreaID:         visit.AreaID,
+				VisitType:      visit.VisitType,
+				DoctorID:       visit.DoctorID,
+				ChemistID:      visit.ChemistID,
+				PromotionLines: visit.PromotionLines,
+				OrderLines:     visit.OrderLines,
+			}
+			if err := fillReportVisit(transactionDB, req.UserID, single, &report); err != nil {
+				return writeDCRError(c, err)
+			}
+			reports = append(reports, report)
+		}
+	}
+
+	newTotals := map[uint]promoTotals{}
+	if entryType == models.DCREntryTypeReport {
+		newTotals = collectPromoTotalsFromVisits(req.Visits)
+	}
+
+	err = transactionDB.Transaction(func(tx *gorm.DB) error {
+		if err := deleteDraftReports(tx, existing); err != nil {
+			return err
+		}
+		for i := range reports {
+			if err := tx.Create(&reports[i]).Error; err != nil {
+				return err
+			}
+			if entryType != models.DCREntryTypeReport {
+				continue
+			}
+			if err := persistReportLines(
+				tx,
+				req.UserID,
+				reports[i],
+				entryDate,
+				req.Visits[i].PromotionLines,
+				req.Visits[i].OrderLines,
+				false,
+			); err != nil {
+				return err
+			}
+		}
+		return applyPromotionStockDelta(
+			tx,
+			oldTotals,
+			newTotals,
+			entryDate,
+			"Admin edit daily call report "+entryDate.Format("2006-01-02")+" user "+strconv.FormatUint(uint64(req.UserID), 10),
+		)
+	})
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	loaded, err := loadMyDailyCallReports(req.UserID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	newSnapshot := dailyCallAuditSnapshot(req.UserID, entryDate, loaded)
+	auditlog.RecordUpdate(
+		transactionDB,
+		c,
+		"daily_call_report",
+		strconv.FormatUint(uint64(req.UserID), 10)+":"+entryDate.Format("2006-01-02"),
+		oldSnapshot,
+		newSnapshot,
+	)
+
+	_, repName, userName := loadUserWithRep(transactionDB, req.UserID)
+	return c.JSON(fiber.Map{
+		"date":                entryDate.Format("2006-01-02"),
+		"user_id":             req.UserID,
+		"representative_name": repName,
+		"user_name":           userName,
+		"status":              models.DCRStatusSubmitted,
+		"entry_type":          entryType,
+		"remarks":             sharedRemarks,
+		"data":                loaded,
+		"count":               len(loaded),
 	})
 }

@@ -3,6 +3,7 @@ import ReportDateBar from "./ReportDateBar";
 import { yesterdayISO, formatDateDisplay } from "./reportDate";
 import { fetchDailyCallRepresentatives, fetchDailyCallDetails } from "./ReportsService";
 import { reportErrorMessage } from "./reportError";
+import DailyCallSubmissionEditor from "./DailyCallSubmissionEditor";
 
 function DetailBlock({ report }) {
   const doctor = report.doctor?.full_name;
@@ -59,12 +60,16 @@ export default function DailyCallSubmissionsReport() {
   const [selectedUserId, setSelectedUserId] = useState(null);
   const [details, setDetails] = useState(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [savedMsg, setSavedMsg] = useState("");
 
   const loadList = async () => {
     setError("");
     setLoading(true);
     setSelectedUserId(null);
     setDetails(null);
+    setEditing(false);
+    setSavedMsg("");
     try {
       const res = await fetchDailyCallRepresentatives(date);
       setRows(res.data.data || []);
@@ -81,10 +86,25 @@ export default function DailyCallSubmissionsReport() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const loadListKeepSelection = async (userId) => {
+    try {
+      const res = await fetchDailyCallRepresentatives(date);
+      setRows(res.data.data || []);
+      if (userId) {
+        const detailsRes = await fetchDailyCallDetails(date, userId);
+        setDetails(detailsRes.data);
+      }
+    } catch (err) {
+      setError(reportErrorMessage(err, "Failed to refresh submissions"));
+    }
+  };
+
   const loadDetails = async (userId) => {
     setSelectedUserId(userId);
     setDetailLoading(true);
     setDetails(null);
+    setEditing(false);
+    setSavedMsg("");
     try {
       const res = await fetchDailyCallDetails(date, userId);
       setDetails(res.data);
@@ -96,7 +116,7 @@ export default function DailyCallSubmissionsReport() {
   };
 
   return (
-    <div>
+    <div className="hf-dcr-page">
       <ReportDateBar date={date} onDateChange={setDate} onLoad={loadList} loading={loading} />
       {error && <div className="alert alert-danger py-2">{error}</div>}
 
@@ -138,17 +158,47 @@ export default function DailyCallSubmissionsReport() {
               {detailLoading && <p className="text-muted small">Loading…</p>}
               {details && !detailLoading && (
                 <>
-                  <p className="small mb-2">
-                    <strong>{details.representative_name}</strong>
-                    {details.user_name !== details.representative_name && (
-                      <span className="text-muted"> ({details.user_name})</span>
+                  <div className="d-flex justify-content-between align-items-start gap-2 mb-2">
+                    <p className="small mb-0">
+                      <strong>{details.representative_name}</strong>
+                      {details.user_name !== details.representative_name && (
+                        <span className="text-muted"> ({details.user_name})</span>
+                      )}
+                      {" · "}
+                      {formatDateDisplay(details.date)}
+                    </p>
+                    {!editing && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline-primary"
+                        onClick={() => {
+                          setSavedMsg("");
+                          setEditing(true);
+                        }}
+                      >
+                        Edit
+                      </button>
                     )}
-                    {" · "}
-                    {formatDateDisplay(details.date)}
-                  </p>
-                  {(details.data || []).map((report) => (
-                    <DetailBlock key={report.id} report={report} />
-                  ))}
+                  </div>
+                  {savedMsg && <div className="alert alert-success py-2">{savedMsg}</div>}
+                  {editing ? (
+                    <DailyCallSubmissionEditor
+                      date={date}
+                      userId={selectedUserId}
+                      details={details}
+                      onCancel={() => setEditing(false)}
+                      onSaved={(next) => {
+                        setDetails(next);
+                        setEditing(false);
+                        setSavedMsg("Changes saved and recorded in the audit log.");
+                        loadListKeepSelection(selectedUserId);
+                      }}
+                    />
+                  ) : (
+                    (details.data || []).map((report) => (
+                      <DetailBlock key={report.id} report={report} />
+                    ))
+                  )}
                 </>
               )}
             </div>

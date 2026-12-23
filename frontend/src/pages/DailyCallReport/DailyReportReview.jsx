@@ -14,6 +14,7 @@ import {
 import {
   checkYesterdayRequirement,
   finalSubmitMyDailyCallReports,
+  getMyDailyCallReportHistory,
   getMyDailyCallReports,
   listChemistsByArea,
   listDoctorsByArea,
@@ -47,6 +48,7 @@ export default function DailyReportReview() {
   const [success, setSuccess] = useState("");
   const [yesterdayOk, setYesterdayOk] = useState(true);
   const [yesterdayMsg, setYesterdayMsg] = useState("");
+  const [history, setHistory] = useState([]);
 
   const readOnly = status === "submitted";
   const isReport = entryType === "report";
@@ -91,6 +93,9 @@ export default function DailyReportReview() {
     listProductOptions()
       .then((res) => setProducts(res.data.data || []))
       .catch(() => setProducts([]));
+    getMyDailyCallReportHistory()
+      .then((res) => setHistory(res.data.data || []))
+      .catch(() => setHistory([]));
   }, []);
 
   useEffect(() => {
@@ -233,6 +238,8 @@ export default function DailyReportReview() {
       setStatus(res.data.status || "draft");
       setSuccess("Draft saved.");
       await loadReport(entryDate, true);
+      const historyRes = await getMyDailyCallReportHistory();
+      setHistory(historyRes.data.data || []);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to save draft");
     } finally {
@@ -259,6 +266,8 @@ export default function DailyReportReview() {
       await finalSubmitMyDailyCallReports(entryDate);
       setSuccess("Final submitted. This report is now visible in the admin panel.");
       await loadReport(entryDate, true);
+      const historyRes = await getMyDailyCallReportHistory();
+      setHistory(historyRes.data.data || []);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to final submit");
     } finally {
@@ -274,10 +283,44 @@ export default function DailyReportReview() {
     <PageLayout
       className="hf-dcr-page"
       title="Daily Report"
-      subtitle="Review the saved draft, edit any visit, then final submit to the admin panel."
+      subtitle="Review drafts, open old submissions, then final submit to the admin panel."
     >
       {error && <div className="alert alert-danger py-2 mb-2 hf-dcr-alert">{error}</div>}
       {success && <div className="alert alert-success py-2 mb-2 hf-dcr-alert">{success}</div>}
+
+      {history.length > 0 && (
+        <div className="card border-0 shadow-sm hf-dcr-card mb-2">
+          <div className="card-body hf-dcr-card-body">
+            <div className="small fw-semibold mb-2">Past submissions</div>
+            <div className="list-group">
+              {history.map((row) => (
+                <button
+                  key={row.entry_date}
+                  type="button"
+                  className={`list-group-item list-group-item-action text-start${
+                    row.entry_date === entryDate ? " active" : ""
+                  }`}
+                  onClick={() => setEntryDate(row.entry_date)}
+                >
+                  <div className="d-flex justify-content-between gap-2">
+                    <span>{row.entry_date}</span>
+                    <span className="text-capitalize">
+                      {row.status}
+                      {row.entry_type ? ` · ${row.entry_type}` : ""}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {readOnly && (
+        <div className="alert alert-info py-2 mb-2 hf-dcr-alert">
+          This report is final submitted. You can view it, but you cannot edit, delete, or submit it again.
+        </div>
+      )}
 
       <div className="card border-0 shadow-sm hf-dcr-card mb-2">
         <div className="card-body hf-dcr-card-body">
