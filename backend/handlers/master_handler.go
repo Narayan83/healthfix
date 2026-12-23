@@ -88,6 +88,16 @@ func productDuplicateError(err error) (string, bool) {
 }
 
 // Product Master
+func GetProductMasterOptions(c *fiber.Ctx) error {
+	var items []models.ProductMaster
+	if err := masterDB.Where("status = ? OR status = '' OR status IS NULL", "active").
+		Order("name ASC").
+		Find(&items).Error; err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{"data": items})
+}
+
 func GetProductMasters(c *fiber.Ctx) error {
 	var items []models.ProductMaster
 	return listMaster(c, &items, "name ASC", "product_code", "name", "description", "category")

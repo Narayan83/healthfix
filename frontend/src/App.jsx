@@ -38,6 +38,7 @@ import RepresentativeMaster from "./pages/RepresentativeMaster/RepresentativeMas
 import PromotionItemMaster from "./pages/PromotionItemMaster/PromotionItemMaster";
 import PromotionStock from "./pages/PromotionStock/PromotionStock";
 import DailyCallReport from "./pages/DailyCallReport/DailyCallReport";
+import DailyReportReview from "./pages/DailyCallReport/DailyReportReview";
 
 const myContext = createContext();
 
@@ -158,6 +159,7 @@ function App() {
           <Route path="/promotion-item-master" element={<PromotionItemMaster />} />
           <Route path="/promotion-stock" element={<PromotionStock />} />
           <Route path="/daily-call-report" element={<DailyCallReport />} />
+          <Route path="/daily-report" element={<DailyReportReview />} />
 
           <Route path="*" element={<NotFoundPage />} />
         </Routes>

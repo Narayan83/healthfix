@@ -44,6 +44,9 @@ func SyncHealthFixMenuCatalog(db *gorm.DB) error {
 	if err := rolemenu.SyncRemoveOrphanedPermissionKeys(db); err != nil {
 		log.Printf("SyncRemoveOrphanedPermissionKeys: %v", err)
 	}
+	if err := GrantDailyReportMenuFromDCR(db); err != nil {
+		log.Printf("GrantDailyReportMenuFromDCR: %v", err)
+	}
 	return nil
 }
 

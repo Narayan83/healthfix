@@ -26,13 +26,22 @@ export default function HomePage() {
       }
     >
       {(isRep || isMobile) && (
-        <Link to="/daily-call-report" className="hf-dashboard-tile mb-3 d-block" style={{ textDecoration: "none" }}>
-          <div className="hf-dashboard-tile__icon">
-            <FaClipboardList />
-          </div>
-          <h2 className="hf-dashboard-tile__title">Daily Call Report</h2>
-          <p className="hf-dashboard-tile__desc">Report, leave, holiday — orders & promotion items</p>
-        </Link>
+        <>
+          <Link to="/daily-call-report" className="hf-dashboard-tile mb-3 d-block" style={{ textDecoration: "none" }}>
+            <div className="hf-dashboard-tile__icon">
+              <FaClipboardList />
+            </div>
+            <h2 className="hf-dashboard-tile__title">Daily Call Report</h2>
+            <p className="hf-dashboard-tile__desc">Add doctor or chemist blocks, promotion items, and order products</p>
+          </Link>
+          <Link to="/daily-report" className="hf-dashboard-tile mb-3 d-block" style={{ textDecoration: "none" }}>
+            <div className="hf-dashboard-tile__icon">
+              <FaClipboardList />
+            </div>
+            <h2 className="hf-dashboard-tile__title">Daily Report</h2>
+            <p className="hf-dashboard-tile__desc">Review, edit, and final submit today&apos;s draft</p>
+          </Link>
+        </>
       )}
 
       {!isRep && (

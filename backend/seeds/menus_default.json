@@ -25,6 +25,15 @@
         "menu_type": "main",
         "is_active": true,
         "requires_auth": false
+      },
+      {
+        "menu_name": "Daily Report",
+        "url": "/daily-report",
+        "icon": "ClipboardCheck",
+        "sort_order": 2,
+        "menu_type": "main",
+        "is_active": true,
+        "requires_auth": false
       }
     ]
   },
@@ -95,7 +104,7 @@
         "menu_name": "Head Quarter Master",
         "url": "/head-quarter-master",
         "icon": "MapPin",
-        "sort_order": 7,
+        "sort_order": 6,
         "menu_type": "main",
         "is_active": true,
         "requires_auth": false

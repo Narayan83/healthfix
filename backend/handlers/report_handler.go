@@ -81,7 +81,7 @@ func GetDailyCallRepresentatives(c *fiber.Ctx) error {
 		Count  int64 `gorm:"column:count"`
 	}
 	var aggs []agg
-	if err := transactionDB.Model(&models.DailyCallReport{}).
+	if err := submittedStatusScope(transactionDB.Model(&models.DailyCallReport{})).
 		Select("user_id, COUNT(*) as count").
 		Where("entry_date = ?", dateOnly(entryDate)).
 		Group("user_id").
@@ -93,7 +93,7 @@ func GetDailyCallRepresentatives(c *fiber.Ctx) error {
 	for _, a := range aggs {
 		_, repName, userName := loadUserWithRep(transactionDB, a.UserID)
 		var types []string
-		transactionDB.Model(&models.DailyCallReport{}).
+		submittedStatusScope(transactionDB.Model(&models.DailyCallReport{})).
 			Distinct("entry_type").
 			Where("user_id = ? AND entry_date = ?", a.UserID, dateOnly(entryDate)).
 			Pluck("entry_type", &types)
@@ -124,7 +124,7 @@ func GetDailyCallDetails(c *fiber.Ctx) error {
 	}
 
 	var reports []models.DailyCallReport
-	err = transactionDB.
+	err = submittedStatusScope(transactionDB).
 		Where("entry_date = ? AND user_id = ?", dateOnly(entryDate), userID).
 		Preload("Area").
 		Preload("HeadQuarter").
@@ -157,9 +157,11 @@ func GetOrderProductsReport(c *fiber.Ctx) error {
 
 	var orders []models.Order
 	err = transactionDB.
-		Where("order_date = ?", dateOnly(entryDate)).
+		Joins("JOIN daily_call_reports ON daily_call_reports.id = orders.daily_call_report_id").
+		Where("orders.order_date = ? AND (daily_call_reports.status = ? OR daily_call_reports.status = '' OR daily_call_reports.status IS NULL)",
+			dateOnly(entryDate), models.DCRStatusSubmitted).
 		Preload("Lines.Product").
-		Order("user_id ASC, id ASC").
+		Order("orders.user_id ASC, orders.id ASC").
 		Find(&orders).Error
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -204,7 +206,7 @@ func GetDoctorVisitsReport(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "Invalid date"})
 	}
 
-	query := transactionDB.Model(&models.DailyCallReport{}).
+	query := submittedStatusScope(transactionDB.Model(&models.DailyCallReport{})).
 		Where("entry_date = ? AND entry_type = ? AND visit_type = ? AND doctor_id IS NOT NULL",
 			dateOnly(entryDate), models.DCREntryTypeReport, models.DCRVisitTypeDoctor)
 

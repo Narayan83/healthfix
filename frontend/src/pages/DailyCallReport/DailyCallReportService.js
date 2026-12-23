@@ -13,6 +13,19 @@ export const submitDailyCallReport = (payload) =>
 export const submitDailyCallReportsBatch = (payload) =>
   axios.post(`${base}/batch`, payload, { headers: { "Content-Type": "application/json" } });
 
+export const getMyDailyCallReports = (entryDate) =>
+  axios.get(`${base}/mine`, { params: { entry_date: entryDate } });
+
+export const replaceMyDailyCallDraft = (payload) =>
+  axios.put(`${base}/mine`, payload, { headers: { "Content-Type": "application/json" } });
+
+export const finalSubmitMyDailyCallReports = (entryDate) =>
+  axios.post(
+    `${base}/final-submit`,
+    { entry_date: entryDate },
+    { headers: { "Content-Type": "application/json" } }
+  );
+
 export const listReportAreaOptions = listAssignedAreaOptions;
 
 export const listDoctorsByArea = (areaIds, headQuarterIds = [], filter = "") =>

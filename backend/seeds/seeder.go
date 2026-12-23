@@ -77,6 +77,9 @@ func SeedMenus() {
 	if err := rolemenu.SyncRemoveOrphanedPermissionKeys(initializers.DB); err != nil {
 		log.Printf("SyncRemoveOrphanedPermissionKeys: %v", err)
 	}
+	if err := GrantDailyReportMenuFromDCR(initializers.DB); err != nil {
+		log.Printf("GrantDailyReportMenuFromDCR: %v", err)
+	}
 	if err := rolemenu.ExportMenusJSONFile(initializers.DB, rolemenu.MenusExportPath()); err != nil {
 		log.Printf("ExportMenusJSONFile: %v", err)
 	}

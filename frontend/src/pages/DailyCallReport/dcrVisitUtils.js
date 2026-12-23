@@ -1,0 +1,63 @@
+export const todayISO = () => new Date().toISOString().slice(0, 10);
+
+export const emptyPromotionDraft = () => ({
+  promotion_item_id: "",
+  quantity: "",
+  value: "",
+});
+
+export const visitKey = (visitType, id) => `${visitType}-${id}`;
+
+export const dateOnly = (value) => {
+  if (!value) return "";
+  return String(value).slice(0, 10);
+};
+
+export function visitFromReport(report) {
+  const visitType = report.visit_type || (report.doctor_id ? "doctor" : "chemist");
+  const contactId = visitType === "doctor" ? report.doctor_id : report.chemist_id;
+  const name =
+    visitType === "doctor"
+      ? report.doctor?.full_name || "Doctor"
+      : report.chemist?.name || "Chemist";
+  return {
+    key: visitKey(visitType, contactId || report.id),
+    report_id: report.id,
+    visit_type: visitType,
+    doctor_id: report.doctor_id || null,
+    chemist_id: report.chemist_id || null,
+    name,
+    area_id: report.area_id,
+    area_name: report.area?.name || report.head_quarter?.name || "",
+    promotion_lines: (report.promotion_lines || []).map((line) => ({
+      promotion_item_id: line.promotion_item_id,
+      item_name: line.promotion_item?.item_name || "Item",
+      quantity: line.quantity ?? 0,
+      value: line.value ?? 0,
+    })),
+    order_lines: (report.order?.lines || []).map((line) => ({
+      product_id: line.product_id,
+      product_code: line.product?.product_code || "",
+      name: line.product?.name || "Product",
+      quantity: line.quantity ?? 1,
+    })),
+  };
+}
+
+export function visitsPayload(visits) {
+  return visits.map((visit) => ({
+    area_id: Number(visit.area_id),
+    visit_type: visit.visit_type,
+    doctor_id: visit.doctor_id,
+    chemist_id: visit.chemist_id,
+    promotion_lines: visit.promotion_lines.map((line) => ({
+      promotion_item_id: line.promotion_item_id,
+      quantity: line.quantity ?? 0,
+      value: line.value ?? 0,
+    })),
+    order_lines: visit.order_lines.map((line) => ({
+      product_id: line.product_id,
+      quantity: line.quantity > 0 ? line.quantity : 1,
+    })),
+  }));
+}

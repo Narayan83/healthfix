@@ -9,6 +9,9 @@ const (
 
 	DCRVisitTypeDoctor  = "doctor"
 	DCRVisitTypeChemist = "chemist"
+
+	DCRStatusDraft     = "draft"
+	DCRStatusSubmitted = "submitted"
 )
 
 type DailyCallReport struct {
@@ -26,6 +29,7 @@ type DailyCallReport struct {
 	ChemistID     *uint          `json:"chemist_id"`
 	Chemist       *ChemistMaster `json:"chemist,omitempty" gorm:"foreignKey:ChemistID"`
 	Remarks       string         `json:"remarks"`
+	Status        string         `json:"status" gorm:"type:varchar(16);not null;default:submitted;index"`
 	CreatedAt     time.Time      `json:"created_at" gorm:"autoCreateTime"`
 	UpdatedAt     time.Time      `json:"updated_at" gorm:"autoUpdateTime"`
 

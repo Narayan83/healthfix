@@ -51,6 +51,12 @@ func init() {
 	if err := initializers.DB.AutoMigrate(&models.ProductMaster{}); err != nil {
 		log.Fatalf("Failed to migrate product_masters: %v", err)
 	}
+	if err := initializers.DB.Exec(
+		"UPDATE daily_call_reports SET status = ? WHERE status IS NULL OR status = ''",
+		models.DCRStatusSubmitted,
+	).Error; err != nil {
+		log.Printf("Backfill daily_call_reports.status: %v", err)
+	}
 	initializers.EnsureAuditLogsTable()
 
 	initializers.CreateRequiredDirectories()
@@ -184,6 +190,7 @@ func main() {
 	api.Delete("/user-menu-permissions/:id", handler.DeleteUserMenuPermission)
 
 	// masters
+	api.Get("/product-masters/options", handler.GetProductMasterOptions)
 	api.Get("/product-masters", handler.GetProductMasters)
 	api.Get("/product-masters/:id", handler.GetProductMasterByID)
 	api.Post("/product-masters", handler.CreateProductMaster)
@@ -260,6 +267,9 @@ func main() {
 
 	// transactions / daily call report
 	api.Get("/daily-call-reports/yesterday-check", handler.CheckDCRYesterdayRequirement)
+	api.Get("/daily-call-reports/mine", handler.GetMyDailyCallReports)
+	api.Put("/daily-call-reports/mine", handler.ReplaceMyDailyCallDraft)
+	api.Post("/daily-call-reports/final-submit", handler.FinalSubmitMyDailyCallReports)
 	api.Post("/daily-call-reports", handler.CreateDailyCallReport)
 	api.Post("/daily-call-reports/batch", handler.CreateDailyCallReportsBatch)
 

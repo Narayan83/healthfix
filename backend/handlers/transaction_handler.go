@@ -74,9 +74,13 @@ func isSunday(d time.Time) bool {
 	return d.Weekday() == time.Sunday
 }
 
+func submittedStatusScope(db *gorm.DB) *gorm.DB {
+	return db.Where("status = ? OR status = '' OR status IS NULL", models.DCRStatusSubmitted)
+}
+
 func userHasDCRForDate(userID uint, d time.Time) bool {
 	var count int64
-	transactionDB.Model(&models.DailyCallReport{}).
+	submittedStatusScope(transactionDB.Model(&models.DailyCallReport{})).
 		Where("user_id = ? AND entry_date = ?", userID, dateOnly(d)).
 		Count(&count)
 	return count > 0
@@ -84,9 +88,21 @@ func userHasDCRForDate(userID uint, d time.Time) bool {
 
 func userHasLeaveOrHolidayForDate(userID uint, d time.Time) bool {
 	var count int64
-	transactionDB.Model(&models.DailyCallReport{}).
+	submittedStatusScope(transactionDB.Model(&models.DailyCallReport{})).
 		Where("user_id = ? AND entry_date = ? AND entry_type IN ?", userID, dateOnly(d),
 			[]string{models.DCREntryTypeLeave, models.DCREntryTypeHoliday}).
+		Count(&count)
+	return count > 0
+}
+
+func userHasSubmittedForDate(userID uint, d time.Time) bool {
+	return userHasDCRForDate(userID, d)
+}
+
+func userHasDraftForDate(userID uint, d time.Time) bool {
+	var count int64
+	transactionDB.Model(&models.DailyCallReport{}).
+		Where("user_id = ? AND entry_date = ? AND status = ?", userID, dateOnly(d), models.DCRStatusDraft).
 		Count(&count)
 	return count > 0
 }
@@ -225,7 +241,7 @@ func fillReportVisit(db *gorm.DB, userID uint, req createDCRRequest, report *mod
 	return nil
 }
 
-func persistReportLines(tx *gorm.DB, userID uint, report models.DailyCallReport, entryDate time.Time, promotionLines []dcrPromotionLineInput, orderLines []dcrOrderLineInput) error {
+func persistReportLines(tx *gorm.DB, userID uint, report models.DailyCallReport, entryDate time.Time, promotionLines []dcrPromotionLineInput, orderLines []dcrOrderLineInput, deductStock bool) error {
 	for _, line := range promotionLines {
 		if line.PromotionItemID == 0 {
 			continue
@@ -239,15 +255,10 @@ func persistReportLines(tx *gorm.DB, userID uint, report models.DailyCallReport,
 		if err := tx.Create(&promo).Error; err != nil {
 			return err
 		}
-		deduct := models.PromotionStockEntry{
-			PromotionItemID: line.PromotionItemID,
-			EntryType:       models.PromotionStockEntryDeduct,
-			Quantity:        line.Quantity,
-			Value:           line.Value,
-			EntryDate:       entryDate,
-			Remarks:         "Daily call report #" + strconv.FormatUint(uint64(report.ID), 10),
+		if !deductStock {
+			continue
 		}
-		if err := tx.Create(&deduct).Error; err != nil {
+		if err := deductPromotionStock(tx, report.ID, line, entryDate); err != nil {
 			return err
 		}
 	}
@@ -285,6 +296,18 @@ func persistReportLines(tx *gorm.DB, userID uint, report models.DailyCallReport,
 		}
 	}
 	return nil
+}
+
+func deductPromotionStock(tx *gorm.DB, reportID uint, line dcrPromotionLineInput, entryDate time.Time) error {
+	deduct := models.PromotionStockEntry{
+		PromotionItemID: line.PromotionItemID,
+		EntryType:       models.PromotionStockEntryDeduct,
+		Quantity:        line.Quantity,
+		Value:           line.Value,
+		EntryDate:       entryDate,
+		Remarks:         "Daily call report #" + strconv.FormatUint(uint64(reportID), 10),
+	}
+	return tx.Create(&deduct).Error
 }
 
 func loadDailyCallReport(id uint) models.DailyCallReport {
@@ -351,11 +374,19 @@ func CreateDailyCallReport(c *fiber.Ctx) error {
 		}
 	}
 
+	if userHasSubmittedForDate(userID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted. Open Daily Report to view it."})
+	}
+	if userHasDraftForDate(userID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "A draft already exists for this date. Open Daily Report to edit and final submit."})
+	}
+
 	report := models.DailyCallReport{
 		UserID:    userID,
 		EntryType: entryType,
 		EntryDate: entryDate,
 		Remarks:   strings.TrimSpace(req.Remarks),
+		Status:    models.DCRStatusDraft,
 	}
 
 	if entryType == models.DCREntryTypeReport {
@@ -371,7 +402,7 @@ func CreateDailyCallReport(c *fiber.Ctx) error {
 		if entryType != models.DCREntryTypeReport {
 			return nil
 		}
-		return persistReportLines(tx, userID, report, entryDate, req.PromotionLines, req.OrderLines)
+		return persistReportLines(tx, userID, report, entryDate, req.PromotionLines, req.OrderLines, false)
 	})
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -409,6 +440,12 @@ func CreateDailyCallReportsBatch(c *fiber.Ctx) error {
 	if !allowed {
 		return c.Status(422).JSON(fiber.Map{"error": message})
 	}
+	if userHasSubmittedForDate(userID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted. Open Daily Report to view it."})
+	}
+	if userHasDraftForDate(userID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "A draft already exists for this date. Open Daily Report to edit and final submit."})
+	}
 
 	reports := make([]models.DailyCallReport, 0, len(req.Visits))
 	sharedRemarks := strings.TrimSpace(req.Remarks)
@@ -418,6 +455,7 @@ func CreateDailyCallReportsBatch(c *fiber.Ctx) error {
 			EntryType: entryType,
 			EntryDate: entryDate,
 			Remarks:   strings.TrimSpace(visit.Remarks),
+			Status:    models.DCRStatusDraft,
 		}
 		if report.Remarks == "" {
 			report.Remarks = sharedRemarks
@@ -448,6 +486,7 @@ func CreateDailyCallReportsBatch(c *fiber.Ctx) error {
 				entryDate,
 				req.Visits[i].PromotionLines,
 				req.Visits[i].OrderLines,
+				false,
 			); err != nil {
 				return err
 			}
@@ -463,4 +502,298 @@ func CreateDailyCallReportsBatch(c *fiber.Ctx) error {
 		loaded = append(loaded, loadDailyCallReport(report.ID))
 	}
 	return c.Status(201).JSON(fiber.Map{"data": loaded, "count": len(loaded)})
+}
+
+func loadMyDailyCallReports(userID uint, entryDate time.Time) ([]models.DailyCallReport, error) {
+	var reports []models.DailyCallReport
+	err := transactionDB.
+		Where("user_id = ? AND entry_date = ?", userID, dateOnly(entryDate)).
+		Preload("Area").
+		Preload("HeadQuarter").
+		Preload("Doctor").
+		Preload("Chemist").
+		Preload("PromotionLines.PromotionItem").
+		Preload("Order.Lines.Product").
+		Order("id ASC").
+		Find(&reports).Error
+	return reports, err
+}
+
+func deleteDraftReports(tx *gorm.DB, reports []models.DailyCallReport) error {
+	if len(reports) == 0 {
+		return nil
+	}
+	ids := make([]uint, 0, len(reports))
+	for _, report := range reports {
+		ids = append(ids, report.ID)
+	}
+	if err := tx.Where("daily_call_report_id IN ?", ids).Delete(&models.DailyCallReportPromotion{}).Error; err != nil {
+		return err
+	}
+	var orderIDs []uint
+	if err := tx.Model(&models.Order{}).Where("daily_call_report_id IN ?", ids).Pluck("id", &orderIDs).Error; err != nil {
+		return err
+	}
+	if len(orderIDs) > 0 {
+		if err := tx.Where("order_id IN ?", orderIDs).Delete(&models.OrderLine{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("id IN ?", orderIDs).Delete(&models.Order{}).Error; err != nil {
+			return err
+		}
+	}
+	return tx.Where("id IN ?", ids).Delete(&models.DailyCallReport{}).Error
+}
+
+func GetMyDailyCallReports(c *fiber.Ctx) error {
+	userID, ok := getUserID(c)
+	if !ok {
+		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
+	}
+	entryDateStr := c.Query("entry_date")
+	if entryDateStr == "" {
+		entryDateStr = time.Now().UTC().Format("2006-01-02")
+	}
+	entryDate, err := parseDateOnly(entryDateStr)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid entry_date"})
+	}
+	reports, err := loadMyDailyCallReports(userID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	status := ""
+	entryType := ""
+	remarks := ""
+	if len(reports) > 0 {
+		status = reports[0].Status
+		if status == "" {
+			status = models.DCRStatusSubmitted
+		}
+		entryType = reports[0].EntryType
+		remarks = reports[0].Remarks
+		for _, report := range reports {
+			if report.Status == models.DCRStatusDraft {
+				status = models.DCRStatusDraft
+			}
+			if remarks == "" {
+				remarks = report.Remarks
+			}
+		}
+	}
+	return c.JSON(fiber.Map{
+		"entry_date": dateOnly(entryDate).Format("2006-01-02"),
+		"status":     status,
+		"entry_type": entryType,
+		"remarks":    remarks,
+		"data":       reports,
+		"count":      len(reports),
+	})
+}
+
+func ReplaceMyDailyCallDraft(c *fiber.Ctx) error {
+	userID, ok := getUserID(c)
+	if !ok {
+		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
+	}
+
+	var req createDCRBatchRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
+	}
+
+	entryType := strings.ToLower(strings.TrimSpace(req.EntryType))
+	if entryType != models.DCREntryTypeReport &&
+		entryType != models.DCREntryTypeLeave &&
+		entryType != models.DCREntryTypeHoliday {
+		return c.Status(400).JSON(fiber.Map{"error": "entry_type must be report, leave, or holiday"})
+	}
+
+	entryDate, err := parseDateOnly(req.EntryDate)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid entry_date"})
+	}
+	entryDate = dateOnly(entryDate)
+
+	if userHasSubmittedForDate(userID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted and cannot be edited."})
+	}
+
+	if entryType == models.DCREntryTypeReport {
+		allowed, message := checkYesterdayRequirement(userID, entryDate)
+		if !allowed {
+			return c.Status(422).JSON(fiber.Map{"error": message})
+		}
+		if len(req.Visits) == 0 {
+			return c.Status(400).JSON(fiber.Map{"error": "Add at least one doctor or chemist"})
+		}
+	}
+
+	existing, err := loadMyDailyCallReports(userID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	sharedRemarks := strings.TrimSpace(req.Remarks)
+	reports := make([]models.DailyCallReport, 0)
+	if entryType != models.DCREntryTypeReport {
+		reports = append(reports, models.DailyCallReport{
+			UserID:    userID,
+			EntryType: entryType,
+			EntryDate: entryDate,
+			Remarks:   sharedRemarks,
+			Status:    models.DCRStatusDraft,
+		})
+	} else {
+		for _, visit := range req.Visits {
+			report := models.DailyCallReport{
+				UserID:    userID,
+				EntryType: entryType,
+				EntryDate: entryDate,
+				Remarks:   strings.TrimSpace(visit.Remarks),
+				Status:    models.DCRStatusDraft,
+			}
+			if report.Remarks == "" {
+				report.Remarks = sharedRemarks
+			}
+			single := createDCRRequest{
+				AreaID:         visit.AreaID,
+				VisitType:      visit.VisitType,
+				DoctorID:       visit.DoctorID,
+				ChemistID:      visit.ChemistID,
+				PromotionLines: visit.PromotionLines,
+				OrderLines:     visit.OrderLines,
+			}
+			if err := fillReportVisit(transactionDB, userID, single, &report); err != nil {
+				return writeDCRError(c, err)
+			}
+			reports = append(reports, report)
+		}
+	}
+
+	err = transactionDB.Transaction(func(tx *gorm.DB) error {
+		if err := deleteDraftReports(tx, existing); err != nil {
+			return err
+		}
+		for i := range reports {
+			if err := tx.Create(&reports[i]).Error; err != nil {
+				return err
+			}
+			if entryType != models.DCREntryTypeReport {
+				continue
+			}
+			if err := persistReportLines(
+				tx,
+				userID,
+				reports[i],
+				entryDate,
+				req.Visits[i].PromotionLines,
+				req.Visits[i].OrderLines,
+				false,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	loaded, err := loadMyDailyCallReports(userID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{
+		"entry_date": entryDate.Format("2006-01-02"),
+		"status":     models.DCRStatusDraft,
+		"entry_type": entryType,
+		"remarks":    sharedRemarks,
+		"data":       loaded,
+		"count":      len(loaded),
+	})
+}
+
+func FinalSubmitMyDailyCallReports(c *fiber.Ctx) error {
+	userID, ok := getUserID(c)
+	if !ok {
+		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
+	}
+
+	var req struct {
+		EntryDate string `json:"entry_date"`
+	}
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid input"})
+	}
+	entryDate, err := parseDateOnly(req.EntryDate)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid entry_date"})
+	}
+	entryDate = dateOnly(entryDate)
+
+	if userHasSubmittedForDate(userID, entryDate) {
+		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted."})
+	}
+
+	reports, err := loadMyDailyCallReports(userID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if len(reports) == 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "No draft daily report found for this date."})
+	}
+
+	hasReport := false
+	for _, report := range reports {
+		if report.Status != models.DCRStatusDraft && report.Status != "" {
+			return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted."})
+		}
+		if report.EntryType == models.DCREntryTypeReport {
+			hasReport = true
+		}
+	}
+	if hasReport {
+		allowed, message := checkYesterdayRequirement(userID, entryDate)
+		if !allowed {
+			return c.Status(422).JSON(fiber.Map{"error": message})
+		}
+	}
+
+	err = transactionDB.Transaction(func(tx *gorm.DB) error {
+		for _, report := range reports {
+			if err := tx.Model(&models.DailyCallReport{}).
+				Where("id = ?", report.ID).
+				Update("status", models.DCRStatusSubmitted).Error; err != nil {
+				return err
+			}
+			if report.EntryType != models.DCREntryTypeReport {
+				continue
+			}
+			for _, line := range report.PromotionLines {
+				if err := deductPromotionStock(tx, report.ID, dcrPromotionLineInput{
+					PromotionItemID: line.PromotionItemID,
+					Quantity:        line.Quantity,
+					Value:           line.Value,
+				}, entryDate); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
+	loaded, err := loadMyDailyCallReports(userID, entryDate)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(fiber.Map{
+		"entry_date": entryDate.Format("2006-01-02"),
+		"status":     models.DCRStatusSubmitted,
+		"data":       loaded,
+		"count":      len(loaded),
+	})
 }

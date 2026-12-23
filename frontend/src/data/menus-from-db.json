@@ -29,6 +29,17 @@
         "menu_type": "main",
         "is_active": true,
         "requires_auth": false
+      },
+      {
+        "id": 118,
+        "menu_name": "Daily Report",
+        "url": "/daily-report",
+        "icon": "ClipboardCheck",
+        "parent_id": 104,
+        "sort_order": 2,
+        "menu_type": "main",
+        "is_active": true,
+        "requires_auth": false
       }
     ]
   },
