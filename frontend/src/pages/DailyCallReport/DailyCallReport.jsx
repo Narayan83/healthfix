@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import PageLayout from "../../components/layout/PageLayout";
 import { listPromotionItemOptions } from "../PromotionItemMaster/PromotionItemMasterService";
 import { listProductOptions } from "../ProductMaster/ProductMasterService";
+import AreaMultiSelect from "./AreaMultiSelect";
 import { findMatchingArea } from "./placeMatch";
 import VisitEntryBlock from "./VisitEntryBlock";
 import { todayISO, visitKey, visitsPayload } from "./dcrVisitUtils";
@@ -240,7 +241,7 @@ export default function DailyCallReport() {
       setError(
         existingStatus === "submitted"
           ? "This date is already final submitted."
-          : "A draft already exists for this date. Open Daily Report to edit and final submit."
+          : "A draft already exists for this date. Open View report to edit and final submit."
       );
       return;
     }
@@ -269,7 +270,7 @@ export default function DailyCallReport() {
           remarks,
         });
       }
-      setSuccess("Saved as draft. Review and final submit from Daily Report.");
+      setSuccess("Saved as draft. Review and final submit from View report.");
       navigate(`/daily-report?date=${entryDate}`);
     } catch (err) {
       setError(err.response?.data?.error || "Failed to save draft");
@@ -295,7 +296,7 @@ export default function DailyCallReport() {
           {existingStatus === "submitted"
             ? "This date is already final submitted."
             : "A draft already exists for this date."}{" "}
-          <Link to={`/daily-report?date=${entryDate}`}>Open Daily Report</Link>
+          <Link to={`/daily-report?date=${entryDate}`}>Open View report</Link>
         </div>
       )}
 
@@ -333,54 +334,17 @@ export default function DailyCallReport() {
                 <>
                   <div className="col-12">
                     <label className="form-label">Area</label>
-                    <div className="hf-dcr-area-select">
-                      <button
-                        type="button"
-                        className="form-select text-start hf-dcr-area-select__toggle"
-                        onClick={() => setAreaMenuOpen((open) => !open)}
-                      >
-                        {selectedAreaLabel}
-                      </button>
-                      {areaMenuOpen && (
-                        <div className="hf-dcr-area-select__menu">
-                          <div className="d-flex justify-content-between gap-2 mb-2">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-primary"
-                              onClick={() =>
-                                setSelectedAreaIds(areas.map((area) => String(area.id)))
-                              }
-                            >
-                              Select all
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary"
-                              onClick={() => setSelectedAreaIds([])}
-                            >
-                              Clear
-                            </button>
-                          </div>
-                          {areas.length === 0 ? (
-                            <p className="form-text mb-0">No areas available.</p>
-                          ) : (
-                            areas.map((area) => (
-                              <label key={area.id} className="hf-dcr-area-select__option">
-                                <input
-                                  type="checkbox"
-                                  checked={selectedAreaIds.includes(String(area.id))}
-                                  onChange={() => toggleArea(area.id)}
-                                />
-                                <span>
-                                  {area.name}
-                                  {area.pincode ? ` (${area.pincode})` : ""}
-                                </span>
-                              </label>
-                            ))
-                          )}
-                        </div>
-                      )}
-                    </div>
+                    <AreaMultiSelect
+                      areas={areas}
+                      selectedAreaIds={selectedAreaIds}
+                      selectedAreaLabel={selectedAreaLabel}
+                      open={areaMenuOpen}
+                      onToggleOpen={() => setAreaMenuOpen((open) => !open)}
+                      onToggleArea={toggleArea}
+                      onSelectAll={() => setSelectedAreaIds(areas.map((area) => String(area.id)))}
+                      onClear={() => setSelectedAreaIds([])}
+                      onConfirm={() => setAreaMenuOpen(false)}
+                    />
                   </div>
 
                   {selectedAreaIds.length > 0 && (

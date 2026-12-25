@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { emptyPromotionDraft } from "./dcrVisitUtils";
+import NumericQtyInput from "./NumericQtyInput";
+import { emptyPromotionDraft, parseQtyOrZero } from "./dcrVisitUtils";
 
 export default function VisitEntryBlock({
   visit,
@@ -12,6 +13,7 @@ export default function VisitEntryBlock({
   const [promoDraft, setPromoDraft] = useState(emptyPromotionDraft());
   const [orderOpen, setOrderOpen] = useState(false);
   const [productSearch, setProductSearch] = useState("");
+  const isDoctorVisit = visit.visit_type === "doctor";
 
   const filteredProducts = useMemo(() => {
     const q = productSearch.trim().toLowerCase();
@@ -38,7 +40,7 @@ export default function VisitEntryBlock({
   };
 
   const addPromotionLine = () => {
-    if (readOnly || !promoDraft.promotion_item_id) return;
+    if (readOnly || !isDoctorVisit || !promoDraft.promotion_item_id) return;
     const item = promoItems.find((p) => String(p.id) === String(promoDraft.promotion_item_id));
     if (!item) return;
     if (visit.promotion_lines.some((line) => String(line.promotion_item_id) === String(item.id))) {
@@ -51,8 +53,8 @@ export default function VisitEntryBlock({
         {
           promotion_item_id: item.id,
           item_name: item.item_name,
-          quantity: promoDraft.quantity === "" ? 0 : Number(promoDraft.quantity),
-          value: promoDraft.value === "" ? 0 : Number(promoDraft.value),
+          quantity: parseQtyOrZero(promoDraft.quantity),
+          value: parseQtyOrZero(promoDraft.value),
         },
       ],
     }));
@@ -63,9 +65,7 @@ export default function VisitEntryBlock({
     updateVisit((current) => ({
       ...current,
       promotion_lines: current.promotion_lines.map((line) =>
-        String(line.promotion_item_id) === String(itemId)
-          ? { ...line, [field]: value === "" ? 0 : Number(value) }
-          : line
+        String(line.promotion_item_id) === String(itemId) ? { ...line, [field]: value } : line
       ),
     }));
   };
@@ -99,9 +99,7 @@ export default function VisitEntryBlock({
     updateVisit((current) => ({
       ...current,
       order_lines: current.order_lines.map((line) =>
-        String(line.product_id) === String(productId)
-          ? { ...line, quantity: qty === "" ? 1 : Number(qty) }
-          : line
+        String(line.product_id) === String(productId) ? { ...line, quantity: qty } : line
       ),
     }));
   };
@@ -130,128 +128,114 @@ export default function VisitEntryBlock({
         )}
       </div>
 
-      <div className="hf-dcr-visit-block__section">
-        <h6 className="hf-dcr-section__title">Promotion product</h6>
-        {!readOnly && (
-          <div className="row g-1 g-sm-2 align-items-end">
-            <div className="col-12 col-md-5">
-              <label className="form-label small">Item</label>
-              <select
-                className="form-select"
-                value={promoDraft.promotion_item_id}
-                onChange={(e) => setPromoDraft({ ...promoDraft, promotion_item_id: e.target.value })}
-              >
-                <option value="">Select item</option>
-                {promoItems.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.item_name}
-                  </option>
-                ))}
-              </select>
+      {isDoctorVisit && (
+        <div className="hf-dcr-visit-block__section">
+          <h6 className="hf-dcr-section__title">Promotion product</h6>
+          {!readOnly && (
+            <div className="row g-1 g-sm-2 align-items-end">
+              <div className="col-12 col-md-5">
+                <label className="form-label small">Item</label>
+                <select
+                  className="form-select"
+                  value={promoDraft.promotion_item_id}
+                  onChange={(e) => setPromoDraft({ ...promoDraft, promotion_item_id: e.target.value })}
+                >
+                  <option value="">Select item</option>
+                  {promoItems.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.item_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="col-6 col-md-3">
+                <label className="form-label small">Qty</label>
+                <NumericQtyInput
+                  className="form-control"
+                  value={promoDraft.quantity}
+                  onChange={(quantity) => setPromoDraft({ ...promoDraft, quantity })}
+                />
+              </div>
+              <div className="col-6 col-md-3">
+                <label className="form-label small">Value</label>
+                <NumericQtyInput
+                  className="form-control"
+                  value={promoDraft.value}
+                  onChange={(value) => setPromoDraft({ ...promoDraft, value })}
+                />
+              </div>
+              <div className="col-12 col-md-1">
+                <button
+                  type="button"
+                  className="btn btn-outline-primary w-100 hf-dcr-promo-add"
+                  onClick={addPromotionLine}
+                  disabled={!promoDraft.promotion_item_id}
+                >
+                  Add
+                </button>
+              </div>
             </div>
-            <div className="col-6 col-md-3">
-              <label className="form-label small">Qty</label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                className="form-control"
-                placeholder="0"
-                value={promoDraft.quantity}
-                onChange={(e) => setPromoDraft({ ...promoDraft, quantity: e.target.value })}
-              />
-            </div>
-            <div className="col-6 col-md-3">
-              <label className="form-label small">Value</label>
-              <input
-                type="number"
-                min="0"
-                step="any"
-                className="form-control"
-                placeholder="0"
-                value={promoDraft.value}
-                onChange={(e) => setPromoDraft({ ...promoDraft, value: e.target.value })}
-              />
-            </div>
-            <div className="col-12 col-md-1">
-              <button
-                type="button"
-                className="btn btn-outline-primary w-100 hf-dcr-promo-add"
-                onClick={addPromotionLine}
-                disabled={!promoDraft.promotion_item_id}
-              >
-                Add
-              </button>
-            </div>
-          </div>
-        )}
-        {visit.promotion_lines.length === 0 ? (
-          <p className="form-text mb-0 mt-1">No promotion products added.</p>
-        ) : (
-          <div className="table-responsive mt-2">
-            <table className="table table-sm hf-dcr-grid mb-0">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th style={{ width: 90 }}>Qty</th>
-                  <th style={{ width: 90 }}>Value</th>
-                  {!readOnly && <th />}
-                </tr>
-              </thead>
-              <tbody>
-                {visit.promotion_lines.map((line) => (
-                  <tr key={line.promotion_item_id}>
-                    <td>{line.item_name}</td>
-                    <td>
-                      {readOnly ? (
-                        line.quantity
-                      ) : (
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          className="form-control form-control-sm"
-                          value={line.quantity}
-                          onChange={(e) =>
-                            updatePromotionLine(line.promotion_item_id, "quantity", e.target.value)
-                          }
-                        />
-                      )}
-                    </td>
-                    <td>
-                      {readOnly ? (
-                        line.value
-                      ) : (
-                        <input
-                          type="number"
-                          min="0"
-                          step="any"
-                          className="form-control form-control-sm"
-                          value={line.value}
-                          onChange={(e) =>
-                            updatePromotionLine(line.promotion_item_id, "value", e.target.value)
-                          }
-                        />
-                      )}
-                    </td>
-                    {!readOnly && (
-                      <td className="text-end">
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-danger"
-                          onClick={() => removePromotionLine(line.promotion_item_id)}
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    )}
+          )}
+          {visit.promotion_lines.length === 0 ? (
+            <p className="form-text mb-0 mt-1">No promotion products added.</p>
+          ) : (
+            <div className="table-responsive mt-2">
+              <table className="table table-sm hf-dcr-grid mb-0">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th style={{ width: 90 }}>Qty</th>
+                    <th style={{ width: 90 }}>Value</th>
+                    {!readOnly && <th />}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody>
+                  {visit.promotion_lines.map((line) => (
+                    <tr key={line.promotion_item_id}>
+                      <td>{line.item_name}</td>
+                      <td>
+                        {readOnly ? (
+                          line.quantity
+                        ) : (
+                          <NumericQtyInput
+                            value={line.quantity}
+                            onChange={(quantity) =>
+                              updatePromotionLine(line.promotion_item_id, "quantity", quantity)
+                            }
+                          />
+                        )}
+                      </td>
+                      <td>
+                        {readOnly ? (
+                          line.value
+                        ) : (
+                          <NumericQtyInput
+                            value={line.value}
+                            onChange={(value) =>
+                              updatePromotionLine(line.promotion_item_id, "value", value)
+                            }
+                          />
+                        )}
+                      </td>
+                      {!readOnly && (
+                        <td className="text-end">
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-outline-danger"
+                            onClick={() => removePromotionLine(line.promotion_item_id)}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="hf-dcr-visit-block__section">
         <button
@@ -261,7 +245,7 @@ export default function VisitEntryBlock({
           aria-expanded={orderOpen}
         >
           <span>
-            Order product
+            P.O.B- Personal order booking
             <span className="text-muted fw-normal">
               {" "}
               ({visit.order_lines.length} added)
@@ -290,13 +274,9 @@ export default function VisitEntryBlock({
                       {readOnly ? (
                         line.quantity
                       ) : (
-                        <input
-                          type="number"
-                          min="1"
-                          step="1"
-                          className="form-control form-control-sm"
+                        <NumericQtyInput
                           value={line.quantity}
-                          onChange={(e) => updateOrderQty(line.product_id, e.target.value)}
+                          onChange={(quantity) => updateOrderQty(line.product_id, quantity)}
                         />
                       )}
                     </td>

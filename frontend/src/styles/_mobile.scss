@@ -234,7 +234,7 @@ $hf-mobile-nav-h: 64px;
     left: 0;
     right: 0;
     margin-top: 0.25rem;
-    max-height: 240px;
+    max-height: 280px;
     overflow: auto;
     background: #fff;
     border: 1px solid #dbe3ee;
@@ -250,6 +250,29 @@ $hf-mobile-nav-h: 64px;
     padding: 0.3rem 0.15rem;
     font-size: 0.875rem;
     cursor: pointer;
+  }
+
+  .hf-dcr-date-block {
+    border: 1px solid #dbe3ee;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
+    padding: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .hf-dcr-date-block__header {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    margin-bottom: 0.65rem;
+    padding-bottom: 0.5rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+
+  .hf-dcr-date-block__date {
+    font-weight: 700;
+    font-size: 1rem;
   }
 
   .hf-dcr-grid tbody tr {

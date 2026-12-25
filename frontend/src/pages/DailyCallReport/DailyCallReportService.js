@@ -16,6 +16,9 @@ export const submitDailyCallReportsBatch = (payload) =>
 export const getMyDailyCallReports = (entryDate) =>
   axios.get(`${base}/mine`, { params: { entry_date: entryDate } });
 
+export const getMyDailyCallReportsRange = (fromDate, toDate) =>
+  axios.get(`${base}/mine`, { params: { from_date: fromDate, to_date: toDate } });
+
 export const getMyDailyCallReportHistory = () => axios.get(`${base}/mine/history`);
 
 export const replaceMyDailyCallDraft = (payload) =>

@@ -32,14 +32,14 @@ export default function HomePage() {
               <FaClipboardList />
             </div>
             <h2 className="hf-dashboard-tile__title">Daily Call Report</h2>
-            <p className="hf-dashboard-tile__desc">Add doctor or chemist blocks, promotion items, and order products</p>
+            <p className="hf-dashboard-tile__desc">Add doctor or chemist blocks, promotion items, and P.O.B</p>
           </Link>
           <Link to="/daily-report" className="hf-dashboard-tile mb-3 d-block" style={{ textDecoration: "none" }}>
             <div className="hf-dashboard-tile__icon">
               <FaClipboardList />
             </div>
-            <h2 className="hf-dashboard-tile__title">Daily Report</h2>
-            <p className="hf-dashboard-tile__desc">Review, edit, and final submit today&apos;s draft</p>
+            <h2 className="hf-dashboard-tile__title">View report</h2>
+            <p className="hf-dashboard-tile__desc">Review, edit, and final submit saved drafts</p>
           </Link>
         </>
       )}

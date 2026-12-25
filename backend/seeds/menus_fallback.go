@@ -14,7 +14,7 @@ func menuSeedHardcodedDefaults() []models.Menu {
 			SortOrder: 2, MenuType: "main", IsActive: true,
 			Children: []models.Menu{
 				{MenuName: "Daily Call Report", URL: "/daily-call-report", Icon: "ClipboardList", SortOrder: 1, MenuType: "main", IsActive: true},
-				{MenuName: "Daily Report", URL: "/daily-report", Icon: "ClipboardCheck", SortOrder: 2, MenuType: "main", IsActive: true},
+				{MenuName: "View report", URL: "/daily-report", Icon: "ClipboardCheck", SortOrder: 2, MenuType: "main", IsActive: true},
 			},
 		},
 		{

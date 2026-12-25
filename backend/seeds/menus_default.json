@@ -27,7 +27,7 @@
         "requires_auth": false
       },
       {
-        "menu_name": "Daily Report",
+        "menu_name": "View report",
         "url": "/daily-report",
         "icon": "ClipboardCheck",
         "sort_order": 2,

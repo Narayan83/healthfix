@@ -29,20 +29,29 @@ export function visitFromReport(report) {
     name,
     area_id: report.area_id,
     area_name: report.area?.name || report.head_quarter?.name || "",
-    promotion_lines: (report.promotion_lines || []).map((line) => ({
-      promotion_item_id: line.promotion_item_id,
-      item_name: line.promotion_item?.item_name || "Item",
-      quantity: line.quantity ?? 0,
-      value: line.value ?? 0,
-    })),
+    promotion_lines:
+      visitType === "chemist"
+        ? []
+        : (report.promotion_lines || []).map((line) => ({
+            promotion_item_id: line.promotion_item_id,
+            item_name: line.promotion_item?.item_name || "Item",
+            quantity: line.quantity ?? 0,
+            value: line.value ?? 0,
+          })),
     order_lines: (report.order?.lines || []).map((line) => ({
       product_id: line.product_id,
       product_code: line.product?.product_code || "",
       name: line.product?.name || "Product",
-      quantity: line.quantity ?? 1,
+      quantity: line.quantity ?? 0,
     })),
   };
 }
+
+export const parseQtyOrZero = (value) => {
+  if (value === "" || value === null || value === undefined || value === ".") return 0;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
 
 export function visitsPayload(visits) {
   return visits.map((visit) => ({
@@ -50,14 +59,17 @@ export function visitsPayload(visits) {
     visit_type: visit.visit_type,
     doctor_id: visit.doctor_id,
     chemist_id: visit.chemist_id,
-    promotion_lines: visit.promotion_lines.map((line) => ({
-      promotion_item_id: line.promotion_item_id,
-      quantity: line.quantity ?? 0,
-      value: line.value ?? 0,
-    })),
+    promotion_lines:
+      visit.visit_type === "chemist"
+        ? []
+        : visit.promotion_lines.map((line) => ({
+            promotion_item_id: line.promotion_item_id,
+            quantity: parseQtyOrZero(line.quantity),
+            value: parseQtyOrZero(line.value),
+          })),
     order_lines: visit.order_lines.map((line) => ({
       product_id: line.product_id,
-      quantity: line.quantity > 0 ? line.quantity : 1,
+      quantity: parseQtyOrZero(line.quantity),
     })),
   }));
 }

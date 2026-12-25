@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { listPromotionItemOptions } from "../PromotionItemMaster/PromotionItemMasterService";
 import { listProductOptions } from "../ProductMaster/ProductMasterService";
+import AreaMultiSelect from "../DailyCallReport/AreaMultiSelect";
 import { findMatchingArea } from "../DailyCallReport/placeMatch";
 import VisitEntryBlock from "../DailyCallReport/VisitEntryBlock";
 import { visitFromReport, visitKey, visitsPayload } from "../DailyCallReport/dcrVisitUtils";
@@ -210,32 +211,17 @@ export default function DailyCallSubmissionEditor({
             <div className="row g-2">
               <div className="col-12">
                 <label className="form-label">Area</label>
-                <div className="hf-dcr-area-select">
-                  <button
-                    type="button"
-                    className="form-select text-start hf-dcr-area-select__toggle"
-                    onClick={() => setAreaMenuOpen((open) => !open)}
-                  >
-                    {selectedAreaLabel}
-                  </button>
-                  {areaMenuOpen && (
-                    <div className="hf-dcr-area-select__menu">
-                      {areas.map((area) => (
-                        <label key={area.id} className="hf-dcr-area-select__option">
-                          <input
-                            type="checkbox"
-                            checked={selectedAreaIds.includes(String(area.id))}
-                            onChange={() => toggleArea(area.id)}
-                          />
-                          <span>
-                            {area.name}
-                            {area.pincode ? ` (${area.pincode})` : ""}
-                          </span>
-                        </label>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <AreaMultiSelect
+                  areas={areas}
+                  selectedAreaIds={selectedAreaIds}
+                  selectedAreaLabel={selectedAreaLabel}
+                  open={areaMenuOpen}
+                  onToggleOpen={() => setAreaMenuOpen((open) => !open)}
+                  onToggleArea={toggleArea}
+                  onSelectAll={() => setSelectedAreaIds(areas.map((area) => String(area.id)))}
+                  onClear={() => setSelectedAreaIds([])}
+                  onConfirm={() => setAreaMenuOpen(false)}
+                />
               </div>
               {selectedAreaIds.length > 0 && (
                 <>

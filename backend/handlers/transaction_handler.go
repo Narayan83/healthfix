@@ -243,6 +243,9 @@ func fillReportVisit(db *gorm.DB, userID uint, req createDCRRequest, report *mod
 }
 
 func persistReportLines(tx *gorm.DB, userID uint, report models.DailyCallReport, entryDate time.Time, promotionLines []dcrPromotionLineInput, orderLines []dcrOrderLineInput, deductStock bool) error {
+	if report.VisitType == models.DCRVisitTypeChemist {
+		promotionLines = nil
+	}
 	for _, line := range promotionLines {
 		if line.PromotionItemID == 0 {
 			continue
@@ -284,8 +287,8 @@ func persistReportLines(tx *gorm.DB, userID uint, report models.DailyCallReport,
 			continue
 		}
 		qty := ol.Quantity
-		if qty <= 0 {
-			qty = 1
+		if qty < 0 {
+			qty = 0
 		}
 		line := models.OrderLine{
 			OrderID:   order.ID,
@@ -376,10 +379,10 @@ func CreateDailyCallReport(c *fiber.Ctx) error {
 	}
 
 	if userHasSubmittedForDate(userID, entryDate) {
-		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted. Open Daily Report to view it."})
+		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted. Open View report to view it."})
 	}
 	if userHasDraftForDate(userID, entryDate) {
-		return c.Status(409).JSON(fiber.Map{"error": "A draft already exists for this date. Open Daily Report to edit and final submit."})
+		return c.Status(409).JSON(fiber.Map{"error": "A draft already exists for this date. Open View report to edit and final submit."})
 	}
 
 	report := models.DailyCallReport{
@@ -442,10 +445,10 @@ func CreateDailyCallReportsBatch(c *fiber.Ctx) error {
 		return c.Status(422).JSON(fiber.Map{"error": message})
 	}
 	if userHasSubmittedForDate(userID, entryDate) {
-		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted. Open Daily Report to view it."})
+		return c.Status(409).JSON(fiber.Map{"error": "This date is already final submitted. Open View report to view it."})
 	}
 	if userHasDraftForDate(userID, entryDate) {
-		return c.Status(409).JSON(fiber.Map{"error": "A draft already exists for this date. Open Daily Report to edit and final submit."})
+		return c.Status(409).JSON(fiber.Map{"error": "A draft already exists for this date. Open View report to edit and final submit."})
 	}
 
 	reports := make([]models.DailyCallReport, 0, len(req.Visits))
@@ -518,6 +521,42 @@ func loadMyDailyCallReports(userID uint, entryDate time.Time) ([]models.DailyCal
 		Order("id ASC").
 		Find(&reports).Error
 	return reports, err
+}
+
+func loadMyDailyCallReportsRange(userID uint, fromDate, toDate time.Time) ([]models.DailyCallReport, error) {
+	var reports []models.DailyCallReport
+	err := transactionDB.
+		Where("user_id = ? AND entry_date >= ? AND entry_date <= ?", userID, dateOnly(fromDate), dateOnly(toDate)).
+		Preload("Area").
+		Preload("HeadQuarter").
+		Preload("Doctor").
+		Preload("Chemist").
+		Preload("PromotionLines.PromotionItem").
+		Preload("Order.Lines.Product").
+		Order("entry_date DESC, id ASC").
+		Find(&reports).Error
+	return reports, err
+}
+
+func summarizeMyDailyCallReports(reports []models.DailyCallReport) (status, entryType, remarks string) {
+	if len(reports) == 0 {
+		return "", "", ""
+	}
+	status = reports[0].Status
+	if status == "" {
+		status = models.DCRStatusSubmitted
+	}
+	entryType = reports[0].EntryType
+	remarks = reports[0].Remarks
+	for _, report := range reports {
+		if report.Status == models.DCRStatusDraft {
+			status = models.DCRStatusDraft
+		}
+		if remarks == "" {
+			remarks = report.Remarks
+		}
+	}
+	return status, entryType, remarks
 }
 
 func deleteDraftReports(tx *gorm.DB, reports []models.DailyCallReport) error {
@@ -593,6 +632,77 @@ func GetMyDailyCallReports(c *fiber.Ctx) error {
 	if !ok {
 		return c.Status(401).JSON(fiber.Map{"error": "Unauthorized"})
 	}
+
+	fromDateStr := strings.TrimSpace(c.Query("from_date"))
+	toDateStr := strings.TrimSpace(c.Query("to_date"))
+	if fromDateStr != "" || toDateStr != "" {
+		if fromDateStr == "" {
+			fromDateStr = toDateStr
+		}
+		if toDateStr == "" {
+			toDateStr = fromDateStr
+		}
+		fromDate, err := parseDateOnly(fromDateStr)
+		if err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid from_date"})
+		}
+		toDate, err := parseDateOnly(toDateStr)
+		if err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "Invalid to_date"})
+		}
+		fromDate = dateOnly(fromDate)
+		toDate = dateOnly(toDate)
+		if fromDate.After(toDate) {
+			fromDate, toDate = toDate, fromDate
+		}
+		if toDate.Sub(fromDate).Hours() > 24*366 {
+			return c.Status(400).JSON(fiber.Map{"error": "Date range cannot exceed 366 days"})
+		}
+
+		reports, err := loadMyDailyCallReportsRange(userID, fromDate, toDate)
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+
+		grouped := make([]fiber.Map, 0)
+		indexByDate := map[string]int{}
+		for _, report := range reports {
+			key := dateOnly(report.EntryDate).Format("2006-01-02")
+			idx, exists := indexByDate[key]
+			if !exists {
+				grouped = append(grouped, fiber.Map{
+					"entry_date": key,
+					"data":       []models.DailyCallReport{report},
+				})
+				indexByDate[key] = len(grouped) - 1
+				continue
+			}
+			dayReports := grouped[idx]["data"].([]models.DailyCallReport)
+			grouped[idx]["data"] = append(dayReports, report)
+		}
+
+		days := make([]fiber.Map, 0, len(grouped))
+		for _, day := range grouped {
+			dayReports := day["data"].([]models.DailyCallReport)
+			status, entryType, remarks := summarizeMyDailyCallReports(dayReports)
+			days = append(days, fiber.Map{
+				"entry_date": day["entry_date"],
+				"status":     status,
+				"entry_type": entryType,
+				"remarks":    remarks,
+				"data":       dayReports,
+				"count":      len(dayReports),
+			})
+		}
+
+		return c.JSON(fiber.Map{
+			"from_date": fromDate.Format("2006-01-02"),
+			"to_date":   toDate.Format("2006-01-02"),
+			"days":      days,
+			"count":     len(days),
+		})
+	}
+
 	entryDateStr := c.Query("entry_date")
 	if entryDateStr == "" {
 		entryDateStr = time.Now().UTC().Format("2006-01-02")
@@ -605,25 +715,7 @@ func GetMyDailyCallReports(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	status := ""
-	entryType := ""
-	remarks := ""
-	if len(reports) > 0 {
-		status = reports[0].Status
-		if status == "" {
-			status = models.DCRStatusSubmitted
-		}
-		entryType = reports[0].EntryType
-		remarks = reports[0].Remarks
-		for _, report := range reports {
-			if report.Status == models.DCRStatusDraft {
-				status = models.DCRStatusDraft
-			}
-			if remarks == "" {
-				remarks = report.Remarks
-			}
-		}
-	}
+	status, entryType, remarks := summarizeMyDailyCallReports(reports)
 	return c.JSON(fiber.Map{
 		"entry_date": dateOnly(entryDate).Format("2006-01-02"),
 		"status":     status,

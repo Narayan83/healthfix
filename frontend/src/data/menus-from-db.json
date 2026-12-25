@@ -32,7 +32,7 @@
       },
       {
         "id": 118,
-        "menu_name": "Daily Report",
+        "menu_name": "View report",
         "url": "/daily-report",
         "icon": "ClipboardCheck",
         "parent_id": 104,

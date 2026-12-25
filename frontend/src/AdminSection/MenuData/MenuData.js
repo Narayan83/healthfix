@@ -9,7 +9,7 @@ export const menuItems = [
     icon: FaExchangeAlt,
     submenu: [
       { title: "Daily Call Report", path: "/daily-call-report" },
-      { title: "Daily Report", path: "/daily-report" },
+      { title: "View report", path: "/daily-report" },
     ],
   },
   {
